@@ -23,6 +23,8 @@ function refused() {
 export function startBlockEdit(el) {
   if (refused()) return;
   if (state.blockEdit) commitBlockEdit();
+  // A block of raw HTML can consist of several elements.
+  const parts = [...docEl.querySelectorAll(`[data-src="${el.dataset.src}"]`)];
   const [a, b] = el.dataset.src.split(':').map(Number);
   const original = sourceLines().slice(a, b).join('\n');
   const wrap = document.createElement('div');
@@ -34,8 +36,9 @@ export function startBlockEdit(el) {
   hint.className = 'block-hint';
   hint.innerHTML = `<span>${t('editor.block')}</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> ${t('editor.save')} · <kbd>Esc</kbd> ${t('editor.cancel')}</span>`;
   wrap.append(ta, hint);
-  el.replaceWith(wrap);
-  state.blockEdit = { a, b, original, ta, wrap, el };
+  parts[0].before(wrap);
+  parts.forEach((part) => part.remove());
+  state.blockEdit = { a, b, original, ta, wrap, parts };
 
   autosize(ta);
   ta.addEventListener('input', () => autosize(ta));
@@ -70,7 +73,7 @@ export function commitBlockEdit() {
   const be = state.blockEdit;
   if (!be) return;
   if (be.ta.value === be.original) {
-    be.wrap.replaceWith(be.el);
+    be.wrap.replaceWith(...be.parts);
     finishBlockEdit();
     return;
   }
@@ -84,7 +87,7 @@ export function commitBlockEdit() {
 export function cancelBlockEdit() {
   const be = state.blockEdit;
   if (!be) return;
-  be.wrap.replaceWith(be.el);
+  be.wrap.replaceWith(...be.parts);
   finishBlockEdit();
 }
 

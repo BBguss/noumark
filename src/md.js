@@ -37,7 +37,7 @@ const esc = (s) => md.utils.escapeHtml(s);
 // is different in every session. The sanitiser removes the key again.
 const KEY = `k${crypto.getRandomValues(new Uint32Array(2)).join('')}-`;
 const own = (value) => KEY + value;
-const OWN_ATTRS = new Set(['data-src', 'data-ln', 'data-line', 'data-math']);
+const OWN_ATTRS = new Set(['data-src', 'data-ln', 'data-line', 'data-math', 'data-raw']);
 
 /** The anchor GitHub gives a heading. */
 export const slugify = (text) =>
@@ -63,10 +63,13 @@ md.core.ruler.after('inline', 'heading_text', ({ tokens }) => {
 // into real checkboxes that know which source line they toggle.
 md.core.ruler.push('noumark', (st) => {
   const tokens = st.tokens;
+  const lines = st.src.split('\n');
   const seen = new Set();
   const toc = [];
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
+    // Lists and quotes claim the blank lines after them.
+    if (tok.map) while (tok.map[1] > tok.map[0] + 1 && !lines[tok.map[1] - 1]?.trim()) tok.map[1]--;
     if (tok.level === 0 && tok.map && tok.nesting !== -1) tok.attrSet('data-src', own(`${tok.map[0]}:${tok.map[1]}`));
     // Every rendered block (paragraphs, list items, table rows…) also gets its
     // own line range, which the formatting toolbar uses to locate selections.
@@ -142,11 +145,44 @@ function math(tex, displayMode) {
   }
 }
 const isMath = `data-math="${KEY}"`;
-md.renderer.rules.math_inline = (tokens, i) => `<span class="math" ${isMath}>${math(tokens[i].content, false)}</span>`;
-md.renderer.rules.math_inline_double = (tokens, i) => `<span class="math" ${isMath}>${math(tokens[i].content, true)}</span>`;
+// The source of what looks different on the page, for srcmap.js.
+const raw = (source) => `data-raw="${esc(own(source))}"`;
+md.renderer.rules.math_inline = (tokens, i) => `<span class="math" ${isMath} ${raw(tokens[i].content)}>${math(tokens[i].content, false)}</span>`;
+md.renderer.rules.math_inline_double = (tokens, i) => `<span class="math" ${isMath} ${raw(tokens[i].content)}>${math(tokens[i].content, true)}</span>`;
 md.renderer.rules.math_block = (tokens, i) => `<div class="math-block"${srcOf(tokens[i])} ${isMath}>${math(tokens[i].content, true)}</div>\n`;
 md.renderer.rules.math_block_eqno = (tokens, i) =>
   `<div class="math-block numbered"${srcOf(tokens[i])} ${isMath}>${math(tokens[i].content, true)}<span class="eq-no">(${esc(tokens[i].info)})</span></div>\n`;
+
+const { footnote_ref: footnoteRef } = md.renderer.rules;
+md.renderer.rules.footnote_ref = (tokens, i, ...rest) => {
+  const { label } = tokens[i].meta;
+  return footnoteRef(tokens, i, ...rest).replace('<sup', `<sup ${raw(label === undefined ? '^[' : `[^${label}]`)}`);
+};
+
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+const TAG = /<!--[\s\S]*?-->|<(\/?)([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+
+// Gives complete HTML its source lines, so that it can be edited in place. A
+// block with an open tag is only the start or end of a wrapper around others.
+md.renderer.rules.html_block = (tokens, i) => {
+  const { content } = tokens[i];
+  const src = srcOf(tokens[i]);
+  if (!src) return content;
+  const open = [];
+  let complete = true;
+  const html = content.replace(TAG, (tag, slash, name, attrs) => {
+    if (!name) return tag;
+    const key = name.toLowerCase();
+    if (slash) {
+      if (open.pop() !== key) complete = false;
+      return tag;
+    }
+    const outer = !open.length;
+    if (!VOID.has(key) && !attrs.endsWith('/')) open.push(key);
+    return outer ? `<${name}${src}${attrs}>` : tag;
+  });
+  return complete && !open.length ? html : content;
+};
 
 const FRONT_MATTER = /^---\n([\s\S]*?)\n(?:---|\.\.\.)\n/;
 
