@@ -4,7 +4,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { errorText, files, history } from './core/api.js';
 import { samePath } from './core/documents.js';
 import { askTarget, suggestName, writeTo } from './core/saveas.js';
-import { adopt, flushSave, openFile, readFile } from './document.js';
+import { adopt, flushSave, openFile, readFile, whileNotSaving } from './document.js';
 import { toast } from './dom.js';
 import { commitBlockEdit } from './editing.js';
 import { MD_RE, basename, dirname } from './paths.js';
@@ -43,18 +43,25 @@ export async function saveAs() {
   if (!target || activeTab().id !== tab) return false;
   if (samePath(target, state.path)) return flushSave();
   if (tabOf(target)) return toast(t('save.asOpen', { name: basename(target) })), false;
+  let done;
   try {
-    const replaced = await readFile(target).catch(() => null);
-    await writeTo(target, state);
-    const doc = await adopt(target);
-    // So that the text that was replaced can still be found.
-    history.save(target, doc.text, replaced?.text ?? null).catch(console.error);
+    // Until then no other tab can be shown, and nothing goes to the old file.
+    done = await whileNotSaving(async () => {
+      if (activeTab().id !== tab) return false;
+      const replaced = await readFile(target).catch(() => null);
+      const { source } = state;
+      await writeTo(target, state);
+      const doc = await adopt(target, source);
+      // So that the text that was replaced can still be found.
+      history.save(target, doc.text, replaced?.text ?? null).catch(console.error);
+      return true;
+    });
   } catch (e) {
     toast(t('save.failed', { error: errorText(e) }));
     return false;
   }
-  toast(t('save.asDone', { name: basename(target) }));
-  return true;
+  if (done) toast(t('save.asDone', { name: basename(target) }));
+  return done;
 }
 
 export const reveal = (path) => files.reveal(path).catch((e) => toast(t('link.failed', { error: errorText(e) })));

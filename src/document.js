@@ -251,7 +251,8 @@ export async function setAside() {
 /** Finishes open edits. Resolves to whether the document can be left without losing any. */
 export async function settle() {
   if (state.blockEdit) commitBlockEdit();
-  if (!isDirty() && !saving) return true;
+  while (saving) await saving;
+  if (!isDirty()) return true;
   if (!state.path) return settleNew();
   if (await flushSave()) return true;
   if (!state.saveError) return false; // the user wants to decide later
@@ -271,7 +272,7 @@ async function settleNew() {
     buttons: [['save', t('close.save')], ['discard', t('close.discard')]],
     later: t('ask.cancel'),
   });
-  if (choice === 'save') return saveAs();
+  if (choice === 'save') return (await saveAs()) && settle(); // typing went on meanwhile
   return choice === 'discard' && discard();
 }
 
@@ -325,15 +326,24 @@ function failed(error) {
   return false;
 }
 
-/** Goes on with `path`, where the open document was just saved, as the file of this tab. */
-export async function adopt(path) {
-  while (saving) await saving;
-  clearTimeout(state.saveTimer);
+/**
+ * Goes on with `path` as the file of this tab, after `written`, the text of the
+ * document at that time, was saved there. Call it inside whileNotSaving().
+ */
+export async function adopt(path, written) {
   const doc = await readFile(path);
-  const { value, selectionStart, selectionEnd, scrollTop } = sourceEl;
+  const { text } = splitEol(doc.text);
+  if (state.blockEdit) commitBlockEdit();
+  clearTimeout(state.saveTimer);
+  // What was typed in the meantime is in no file yet. The one just written can
+  // have other links, which only matter for lines that were not changed since.
+  const source = state.source === written ? text : (merge3(written, state.source, text) ?? state.source);
   Object.assign(state, { path, untitled: null, saveError: null, paused: false });
-  takeOver(doc);
-  state.caret = value === state.source ? [selectionStart, selectionEnd, scrollTop] : null;
+  takeOver(doc, source);
+  if (state.mode === 'edit') {
+    setText(sourceEl, source);
+    state.caret = [sourceEl.selectionStart, sourceEl.selectionEnd, sourceEl.scrollTop];
+  }
   present({ scroll: scroller.scrollTop });
   refreshTree({ force: true });
   return doc;
