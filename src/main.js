@@ -349,7 +349,7 @@ async function init() {
         .then((done) => done || toast(t('open.dropOther')));
     });
 
-    await start(await invoke('take_pending'), ready);
+    await start(invoke('take_pending'), ready);
     checkRecent();
   } catch (e) {
     console.error(e);

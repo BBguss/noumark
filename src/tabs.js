@@ -291,16 +291,26 @@ export async function settleAll() {
 
 const fileTab = (path) => ({ path, title: basename(path), untitled: null, draft: null, dirty: false, view: {} });
 
-/** Adds tabs without showing or reading them. A file that is open already gets no other. */
+/**
+ * Adds tabs without showing or reading them. A file that is open already gets
+ * no other, except for unsaved text, which must always be in a tab.
+ */
 function addQuietly(list, at = 0) {
-  const known = (d, i) => d.path && (tabOf(d.path) || list.slice(0, i).some((e) => D.samePath(e.path, d.path)));
+  const known = (d, i) => d.path && !d.draft && (tabOf(d.path) || list.slice(0, i).some((e) => D.samePath(e.path, d.path)));
   const fresh = list.filter((d, i) => !known(d, i)).map((d, i) => ({ ...d, id: docs.nextId + i }));
   if (!fresh.length) return [];
   docs = { ...docs, docs: docs.docs.toSpliced(at, 0, ...fresh), recent: [...docs.recent, ...fresh.map((d) => d.id)], nextId: docs.nextId + fresh.length };
   return fresh;
 }
 
-let arriving = null; // { id, turn } of the last tab that openTabs() went to
+let arriving = null; // { id, turn } of the last tab that arrive() went to
+
+/** Goes to the tab of a file from outside. The next file may overtake it. */
+function arrive(id) {
+  const shown = showTab(id, { replace: true });
+  arriving = { id, turn };
+  return shown;
+}
 
 /**
  * Gives every file a tab of its own at once, and shows the last one. No file
@@ -321,15 +331,14 @@ export async function openTabs(paths) {
     reloadFromDisk();
     return 'opened';
   }
-  const shown = showTab(id, { replace: true });
-  arriving = { id, turn };
-  return shown;
+  return arrive(id);
 }
 
 /**
  * Opens the files the app was started with, and brings back the tabs of the
- * last time. A file comes first on screen: nothing else may hold it up.
- * `ready` is called when all of them have a tab, before waiting for a file.
+ * last time. A file comes first on screen: no other file may hold it up.
+ * `pending` is a promise of their paths. `ready` is called when all of them
+ * have a tab, before waiting for a file.
  */
 export async function start(pending, ready) {
   // While the first file takes long, the window should not stay empty.
@@ -344,36 +353,37 @@ export async function start(pending, ready) {
 }
 
 async function restore(pending, ready) {
-  const stored = store.get('session', null);
-  const wanted = pending.at(-1);
-  // Its unsaved text from last time has to come along.
-  const unsaved = wanted && stored?.docs?.some?.((d) => d?.draft && D.samePath(d.path, wanted));
-  const shown = wanted && !unsaved && openTabs([wanted]);
-
-  const list = (await drafts.list().catch(() => null)) ?? [];
+  const listed = drafts.list().catch(() => null);
+  const files = await pending;
+  const list = (await listed) ?? [];
   const ids = new Set(list.map((d) => d.id));
-  const session = D.fromSession(stored, { hasDraft: (id) => ids.has(id) });
-  const lost = recoverable(list, session.docs);
-  // One plain file from last time is of no use next to the one that was opened.
-  const old = wanted && !unsaved && session.docs.length === 1 && !session.docs[0].draft ? [] : session.docs;
-  const last = D.activeDoc(session);
+  const session = D.fromSession(store.get('session', null), { hasDraft: (id) => ids.has(id) });
+  const wanted = files.at(-1);
 
-  const back = addQuietly([
-    ...old,
-    ...lost.map((d) => ({ path: d.path, title: d.title, untitled: null, draft: d.id, dirty: true, view: {} })),
-    ...pending.slice(0, -1).map(fileTab),
-  ]);
+  // One plain file from last time is of no use next to the one that was opened.
+  const tabs = wanted && session.docs.length === 1 && !session.docs[0].draft ? [] : [...session.docs];
+  for (const path of files) if (!tabs.some((d) => D.samePath(d.path, path))) tabs.push(fileTab(path));
+  // Text that a crash left behind goes into the tab of its file, or into one of
+  // its own when that has other unsaved text. Without the stamp of last time,
+  // because the file may have changed since: saving asks first.
+  const lost = recoverable(list, session.docs);
+  for (const { id, path, title } of lost) {
+    const unsaved = { draft: id, dirty: true, view: {} };
+    const at = tabs.findIndex((d) => !d.draft && D.samePath(d.path, path));
+    if (at < 0) tabs.push({ path, title, untitled: null, ...unsaved });
+    else tabs[at] = { ...tabs[at], ...unsaved };
+  }
+  const last = tabs.find((d) => d.id === session.active);
+
+  const back = addQuietly(tabs);
   for (const d of back) if (isStart(d)) docs = D.update(docs, d.id, { untitled: D.nextUntitled(docs) });
   restored = true;
   set(docs);
   if (lost.length) toast(t('draft.recovered', { n: lost.length }));
   ready();
 
-  if (unsaved) await showTab(tabOf(wanted).id);
-  else if (wanted) await shown;
-  else {
-    // A file that is gone closes its tab; then the next one gets its turn.
-    let next = back.find((d) => last && d.path === last.path && d.draft === last.draft) ?? back[0];
-    while (next && (await showTab(next.id)) === 'failed') next = docs.docs.find((d) => !isStart(d));
-  }
+  if (wanted) return void (await arrive(tabOf(wanted).id));
+  // A file that is gone closes its tab; then the next one gets its turn.
+  let next = back.find((d) => last && d.path === last.path && d.draft === last.draft) ?? back[0];
+  while (next && (await showTab(next.id)) === 'failed') next = docs.docs.find((d) => !isStart(d));
 }

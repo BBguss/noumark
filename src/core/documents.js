@@ -151,12 +151,13 @@ export function fromSession(data, { hasDraft = () => true } = {}) {
   for (const d of data.docs) {
     const path = typeof d?.path === 'string' && d.path ? d.path : null;
     const draft = typeof d?.draft === 'string' && hasDraft(d.draft) ? d.draft : null;
-    if ((!path && !draft) || (path && docByPath(s, path))) {
+    // Two tabs of one file only when both have unsaved text.
+    if (!draft && (!path || docByPath(s, path))) {
       ids.push(null);
       continue;
     }
     const view = d.view && typeof d.view === 'object' ? d.view : {};
-    s = path ? openPath(s, path, view) : openUntitled(s, { title: String(d.title ?? '') });
+    s = path ? add(s, { path, title: basename(path) }) : openUntitled(s, { title: String(d.title ?? '') });
     s = update(s, s.active, { draft, dirty: !!draft, view });
     ids.push(s.active);
   }

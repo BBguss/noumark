@@ -9,7 +9,7 @@ const files = { [A]: '# A\n', [B]: '# B\n', [C]: '# Other A\n' };
 const names = (app) => [...document.querySelectorAll('.tab-name')].map((e) => e.textContent.trim());
 const active = (app) => app.$('.tab.on .tab-name')?.textContent.trim();
 const click = (el, o = {}) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...o }));
-const row = (path) => [...document.querySelectorAll('.t-file')].find((r) => r.dataset.path === path);
+const row = (path) => [...document.querySelectorAll('#tree .t-file')].find((r) => r.dataset.path === path);
 const menuItem = (text) => [...document.querySelectorAll('.menu-item')].find((b) => b.textContent.includes(text));
 const answer = async (app, choice) => {
   await until(() => !app.$('#ask').hidden, 'a question');
