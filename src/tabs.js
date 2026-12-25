@@ -112,7 +112,7 @@ export function moved(from, to) {
   set(D.renamePath(docs, from, to));
 }
 
-let coming = null; // { path, end } of the file that Save as is writing
+let coming = null; // { path, end, last } of the file that Save as is writing; `last` are the files that wait for it
 
 /** Does `work`, which gives `path` a tab. Until then no other tab opens it. */
 export function bring(path, work) {
@@ -345,15 +345,23 @@ function arrive(id) {
  * the question about text that can't be saved is not in the way.
  */
 export async function openTabs(paths) {
-  if (paths.some(isComing)) await coming.end;
-  const last = paths.at(-1);
+  let late = false;
+  if (paths.some(isComing)) {
+    const save = coming;
+    const asked = turn;
+    save.last = paths;
+    await save.end;
+    // Something else was asked for since, or other files that waited as well.
+    late = save.last !== paths || !isTurn(asked);
+  }
   // Files from Explorer come one by one, and this may overtake the one before.
   const onItsWay = arriving && arriving.id !== docs.active && isTurn(arriving.turn) && D.docById(docs, arriving.id);
   addQuietly(paths.map(fileTab), docs.docs.indexOf(onItsWay || activeTab()) + 1);
   // The last one gets into the recent files when it is shown.
-  for (const path of [onItsWay?.path, ...paths.slice(0, -1)]) if (path) touchRecent(path);
+  for (const path of [onItsWay?.path, ...(late ? paths : paths.slice(0, -1))]) if (path) touchRecent(path);
   set(docs);
-  const { id } = tabOf(last);
+  if (late) return 'superseded';
+  const { id } = tabOf(paths.at(-1));
   if (id === docs.active) {
     nextTurn(); // a file asked for before stays in its tab
     reloadFromDisk();

@@ -6,7 +6,9 @@ import { bootApp, tick, until } from './helpers/app.js';
 
 const A = 'C:\\notes\\a.md';
 const B = 'C:\\notes\\b.md';
+const C = 'C:\\notes\\c.md';
 const NEW = 'C:\\notes\\new.md';
+const files3 = { [A]: 'one\n', [B]: 'other\n', [C]: 'third\n' };
 const AUTOSAVE = 700; // a little more than the time after which a change is saved
 
 /**
@@ -174,6 +176,27 @@ test('and is opened when Save as could not write it', async () => {
   expect(app.state.source).toBe('old\n');
 });
 
+test('nor does it come on top of a file that was asked for later', async () => {
+  for (const [name, asked, open] of [
+    ['one file each', [[NEW], [B]], [NEW, B]],
+    ['both wait', [[NEW], [NEW, B]], [NEW, B]],
+    ['with others', [[NEW, C], [B]], [NEW, B, C]],
+  ]) {
+    const app = await boot({ files: { ...files3, [NEW]: 'old\n' } });
+    const written = app.later('save_document', NEW);
+    app.key('S', { ctrlKey: true, shiftKey: true });
+    await app.asked(written);
+    for (const paths of asked) void app.tabs.openTabs(paths);
+    await tick(30);
+    written.give();
+    await until(() => app.state.path === B, name);
+    await tick(50);
+    expect(app.state, name).toMatchObject({ path: B, source: 'other\n' });
+    expect(app.tabs.allTabs().map((d) => d.path).sort(), name).toEqual([...open].sort());
+    expect(JSON.parse(localStorage.getItem('noumark.recents')).map((r) => r.path), name).toEqual(expect.arrayContaining(open));
+  }
+});
+
 test('Save as keeps the line endings for a question about that file', async () => {
   const app = await boot({ files: { [A]: 'one\r\n' } });
   const written = app.later('save_document', NEW);
@@ -192,8 +215,6 @@ test('Save as keeps the line endings for a question about that file', async () =
 
 /** Opening a file from Explorer. */
 const explorer = (app, path) => void app.emit('open-file', path);
-const C = 'C:\\notes\\c.md';
-const files3 = { [A]: 'one\n', [B]: 'other\n', [C]: 'third\n' };
 const never = (path) => {
   let give;
   const read = (args, disk) => (args.path !== path ? { encoding: 'utf-8', readOnly: null, root: 'C:\\notes', text: disk.get(args.path), stamp: args.path } : new Promise((r) => (give = () => r({ encoding: 'utf-8', readOnly: null, root: 'C:\\notes', text: disk.get(path), stamp: path }))));
