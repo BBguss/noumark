@@ -307,10 +307,29 @@ export async function reopenTab() {
 
 /** Before the window closes. Resolves to whether nothing can get lost. */
 export async function settleAll() {
-  const next = () => (state.path && (needsSaving() || isDirty()) ? activeTab() : docs.docs.find((d) => (d.path && d.dirty) || failedDrafts.has(d.draft)));
+  const silent = new Set(); // tabs whose file doesn't answer: their drafts stay for the next start
+  const next = () => (state.path && (needsSaving() || isDirty()) ? activeTab() : docs.docs.find((d) => !silent.has(d.id) && ((d.path && d.dirty) || failedDrafts.has(d.draft))));
+  const show = async (id) => {
+    const unread = id !== docs.active && !buffers.has(id);
+    const showing = showTab(id);
+    if (!unread) return showing;
+    const mine = turn;
+    let timer;
+    const late = new Promise((done) => (timer = setTimeout(done, silent.size ? 500 : 3000, 'late')));
+    const shown = await Promise.race([showing, late]);
+    clearTimeout(timer);
+    if (shown !== 'late') return shown;
+    if (!isTurn(mine)) return 'superseded';
+    nextTurn(); // it must not come on screen any more
+    silent.add(id);
+    return shown;
+  };
   // One can go on typing until the window is gone.
   do {
-    for (let tab; (tab = next()); ) if ((await showTab(tab.id)) !== 'opened' || !(await settle())) return false;
+    for (let tab; (tab = next()); ) {
+      const shown = await show(tab.id);
+      if (shown !== 'late' && (shown !== 'opened' || !(await settle()))) return false;
+    }
     // New documents stay behind as drafts and open again next time.
     await setAside();
     await keeper.flush();

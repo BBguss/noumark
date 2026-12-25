@@ -518,6 +518,28 @@ test('the same for text that has a file', async () => {
   expect(await end()).toEqual({ a: 'one\ntwo\n', drafts: ['my notes'] });
 });
 
+test('a file that does not answer keeps its unsaved text for the next start, and the window closes', async () => {
+  const unsaved = (path, draft, was) => ({ path, title: '', untitled: null, draft, view: { stamp: `stamp of ${JSON.stringify(was)}` } });
+  const docs = [unsaved(A, 'd1', 'one\n'), unsaved(C, 'd2', 'third\n'), unsaved(B, null, 'other\n')];
+  const drafts = [['d1', A, 'mine\n'], ['d2', C, 'mine too\n']].map(([id, path, content]) => ({ id, title: '', path, eol: '\n', content, savedAt: 1 }));
+  const app = await boot({ files: files3, open: undefined, prefs: { session: { v: 1, active: 2, docs } }, drafts });
+  await until(() => app.state.path === B);
+  const read = app.later('read_document', A);
+  app.emit('tauri://close-requested', null);
+  await app.asked(read);
+  await until(() => app.called('plugin:window|destroy').length, 'the window to close');
+  const kept = () => ({ a: app.onDisk(A), c: app.onDisk(C), drafts: [...app.drafts.values()].map((d) => d.content) });
+  expect(kept()).toEqual({ a: 'one\n', c: 'mine too\n', drafts: ['mine\n'] });
+  const session = JSON.parse(localStorage.getItem('noumark.session')).docs;
+  expect(session.map((d) => [d.path, d.draft])).toEqual([[A, 'd1'], [C, null], [B, null]]);
+  expect(session[0].view).toEqual(docs[0].view);
+  // An answer that comes after all changes nothing.
+  read.give();
+  await tick(30);
+  expect(app.state.path).not.toBe(A);
+  expect(kept()).toEqual({ a: 'one\n', c: 'mine too\n', drafts: ['mine\n'] });
+});
+
 // ───────── other late answers ─────────
 
 test('Ctrl+S keeps a version of the document it was pressed in', async () => {
