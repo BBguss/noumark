@@ -197,12 +197,9 @@ impl History {
             before.filter(|t| t.len() as u64 <= self.policy.max_version_bytes && !t.is_empty())
         {
             if text != content && !latest.as_ref().is_some_and(|v| is(v, text)) {
-                let merged = latest.as_ref().is_some_and(|v| self.merges(v, now));
-                if !merged {
-                    latest = Some(self.write(&dir, time, Kind::Original, text)?);
-                    time += 1;
-                    stored = true;
-                }
+                latest = Some(self.write(&dir, time, Kind::Original, text)?);
+                time += 1;
+                stored = true;
             }
         }
         if let Some(v) = &latest {
@@ -393,6 +390,9 @@ mod tests {
         auto(&h, p, "from git pull", "edited", T + 10 * MIN);
         let all: Vec<_> = texts(&h, p).into_iter().map(|t| t.1).collect();
         assert_eq!(all, ["edited", "from git pull", "two", "one"]);
+        // Also right after a save, when the user chose to replace their version.
+        auto(&h, p, "from a sync tool", "mine", T + 10 * MIN + 1000);
+        assert!(texts(&h, p).contains(&(Kind::Original, "from a sync tool".into())));
     }
 
     #[test]

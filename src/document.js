@@ -5,10 +5,11 @@
 // Then both sets of changes are merged, or the user decides.
 
 import { invoke } from '@tauri-apps/api/core';
+import { history } from './core/api.js';
+import { touchRecent } from './core/recents.js';
 import { ask } from './dialog.js';
 import { win, $, app, scroller, sourceEl, toast, setText } from './dom.js';
 import { commitBlockEdit } from './editing.js';
-import { addRecent } from './files.js';
 import { joinEol, merge3, splitEol } from './lines.js';
 import { updateNav, scrollToId } from './navigation.js';
 import { basename } from './paths.js';
@@ -64,7 +65,7 @@ export async function openFile(path, opts = {}) {
   win.setTitle(`${name} — Noumark`).catch(() => {});
   setSaveState(doc.readOnly ? 'readonly' : '');
   updateNav();
-  addRecent(path);
+  touchRecent(path);
   invoke('watch_file', { path }).catch(() => {});
   loadTree(path);
   return 'opened';
@@ -189,6 +190,7 @@ async function write() {
     return failed(e);
   }
   state.saveError = null;
+  if (result.status === 'saved') history.save(path, source, state.lastWritten).catch(console.error);
   if (result.status === 'conflict') return resolveConflict(result.disk);
   if (result.status === 'missing') return resolveMissing();
   if (result.status === 'unencodable') return resolveCharacter(result.character);
