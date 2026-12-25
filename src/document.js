@@ -5,7 +5,7 @@
 // Then both sets of changes are merged, or the user decides.
 
 import { invoke } from '@tauri-apps/api/core';
-import { history } from './core/api.js';
+import { errorText, history } from './core/api.js';
 import { touchRecent } from './core/recents.js';
 import { ask } from './dialog.js';
 import { win, $, app, scroller, sourceEl, toast, setText } from './dom.js';
@@ -32,7 +32,7 @@ export async function openFile(path, opts = {}) {
     try {
       doc = await invoke('read_document', { path });
     } catch (e) {
-      toast(t('open.failed', { error: e }));
+      toast(t('open.failed', { error: errorText(e) }));
       return 'failed';
     }
     if (seq !== openSeq) return 'superseded';
@@ -207,8 +207,8 @@ async function write() {
 }
 
 function failed(error) {
-  if (!state.saveError) toast(t('save.failed', { error }));
-  state.saveError = String(error);
+  if (!state.saveError) toast(t('save.failed', { error: errorText(error) }));
+  state.saveError = errorText(error);
   setSaveState('error');
   // Often a virus scanner or a sync tool that holds the file for a moment.
   clearTimeout(state.saveTimer);

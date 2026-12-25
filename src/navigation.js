@@ -55,7 +55,7 @@ export function scrollToId(id, smooth = true) {
 export async function handleLink(href) {
   if (!href) return;
   if (href.startsWith('#')) return scrollToId(decodeUri(href.slice(1)));
-  const failed = (e) => toast(t('link.failed', { error: e }));
+  const failed = (e) => toast(t('link.failed', { error: errorText(e) }));
   if (/^(https?:|mailto:)/i.test(href)) return invoke('open_external', { target: href }).catch(failed);
   if (!state.path || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
   const [p, hash] = href.split('#');

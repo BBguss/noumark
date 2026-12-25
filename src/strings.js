@@ -270,6 +270,9 @@ export const STRINGS = {
     'insert.footnote': 'Footnote',
     'insert.date': 'Date',
     'insert.image': 'Image',
+
+    'error.refused': 'Noumark does not open this kind of address or file',
+    'error.tooLarge': 'The file is too large for Noumark',
   },
 
   id: {
@@ -532,6 +535,9 @@ export const STRINGS = {
     'insert.footnote': 'Catatan kaki',
     'insert.date': 'Tanggal',
     'insert.image': 'Gambar',
+
+    'error.refused': 'Noumark tidak membuka jenis alamat atau file ini',
+    'error.tooLarge': 'File ini terlalu besar untuk Noumark',
   },
 };
 
