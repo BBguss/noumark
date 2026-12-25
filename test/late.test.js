@@ -334,6 +334,25 @@ test('a file that got another name while it was read', async () => {
   expect(app.called('watch_file').at(-1).path).toBe(NEW);
 });
 
+test('a file in a folder that is just getting another name', async () => {
+  const app = await boot();
+  const { whileNotSaving } = await import('../src/document.js');
+  let rename;
+  const renaming = whileNotSaving(async () => {
+    await new Promise((r) => (rename = r));
+    app.disk.set(NEW, app.disk.get(B));
+    app.disk.delete(B);
+    app.tabs.moved(B, NEW);
+  });
+  const opening = app.openFile(B);
+  await until(() => rename);
+  rename();
+  await renaming;
+  expect(await opening).toBe('opened');
+  expect(app.state).toMatchObject({ path: NEW, source: 'other\n' });
+  expect(app.$('#toast').textContent).not.toContain('Cannot open');
+});
+
 test('a failure that comes when the tab is shown already', async () => {
   let fail;
   let reads = 0;

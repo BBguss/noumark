@@ -68,6 +68,8 @@ export async function openFile(path, opts = {}) {
     try {
       file = await readFile(to);
     } catch (e) {
+      // It may have got another name while this waited.
+      if (isTurn(turn) && placeOf(path, since) !== to) continue;
       toast(t('open.failed', { error: errorText(e) }));
       return 'failed';
     }
