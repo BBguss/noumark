@@ -50,7 +50,7 @@ Plain ES modules bundled by Vite, with no UI framework, to keep startup fast and
 1. **markdown-it** parses the source with footnotes, KaTeX math (`markdown-it-texmath`) and highlight.js.
 2. A custom core rule adds `data-src="start:end"` (source line range) to every top-level block. This mapping powers block editing and change highlighting. It also gives headings stable ids for the outline, and turns `[ ]` / `[x]` into checkboxes that carry their source line.
 3. Front matter is rendered as a metadata card. Its lines are blanked rather than removed, so line numbers stay aligned with the file.
-4. The HTML is sanitised with **DOMPurify** before it reaches the DOM. Hooks rewrite local image addresses, drop inline styles, and remove `data-*` attributes that the pipeline didn't write itself, so HTML in a document can't pose as an editable block.
+4. The HTML is sanitised with **DOMPurify** before it reaches the DOM. Hooks rewrite local image addresses, drop inline styles, and remove `data-*` attributes that the pipeline didn't write itself, so HTML in a document can't pose as an editable block. Ids and anchor names get the prefix `user-content-`, so a heading can't take the id of a part of the app.
 
 Mermaid is imported lazily, only when a document contains a diagram.
 

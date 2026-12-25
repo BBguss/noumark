@@ -1,6 +1,6 @@
 // The "On this page" outline, reading progress and focus-mode highlighting.
 
-import { $, app, docEl, scroller, escapeHtml } from './dom.js';
+import { $, app, docEl, docTarget, scroller, escapeHtml } from './dom.js';
 import { state } from './state.js';
 import { t } from './strings.js';
 
@@ -26,7 +26,7 @@ export function onScroll() {
     const top = scroller.getBoundingClientRect().top;
     let active = state.toc[0]?.id;
     for (const h of state.toc) {
-      const el = document.getElementById(h.id);
+      const el = docTarget(h.id);
       if (el && el.getBoundingClientRect().top - top < 120) active = h.id;
       else break;
     }

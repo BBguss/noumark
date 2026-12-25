@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - When a save fails, the title bar keeps saying so and Noumark tries again, instead of reporting "Saved". Another file only opens once your text is safe or you chose to discard it.
 - Saving keeps the file's encoding (UTF-8 with or without BOM, UTF-16, Windows-1252), every line ending, and its attributes. A crash during a save no longer leaves half a file. Files that aren't text, or are damaged, open read-only.
 - Closing the window with `Alt+F4` or from the taskbar saves your last changes first, like the close button. If they can't be saved, the window stays open and asks.
+- Headings with names such as "Settings", "TOC" or "Toast" no longer break the panels of the app.
 - `Ctrl+S` also saves the block you are editing.
 - The file sidebar no longer keeps scanning very large folders, and it notices files that were added, renamed or deleted (when you return to the window, or with `F5`).
 - The window can be dragged, and maximized with a double-click, by any empty part of the title bar, not only by its middle.

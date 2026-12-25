@@ -2,7 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { openFile } from './document.js';
-import { $, scroller, toast } from './dom.js';
+import { $, docTarget, scroller, toast } from './dom.js';
 import { basename, decodeUri } from './paths.js';
 import { state } from './state.js';
 import { t } from './strings.js';
@@ -27,7 +27,7 @@ export const goBack = () => step(state.back, state.fwd);
 export const goForward = () => step(state.fwd, state.back);
 
 export function scrollToId(id, smooth = true) {
-  const el = document.getElementById(id);
+  const el = docTarget(id);
   if (!el) return;
   const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 20;
   scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });

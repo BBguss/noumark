@@ -166,6 +166,9 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
     // layout KaTeX computes are the only ones needed.
     const known = /^text-align:\s*(left|center|right);?$/.test(value) || inMath(node);
     if (!known) attr.keepAttr = false;
+  } else if (value.includes('url(#')) {
+    // References inside an inline SVG follow the ids, which get a prefix.
+    attr.attrValue = value.replaceAll('url(#', 'url(#user-content-');
   }
 });
 
@@ -181,7 +184,11 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   node.setAttribute('loading', 'lazy');
 });
 
-const SANITIZE = { FORBID_TAGS: ['style', 'form'] };
+const SANITIZE = {
+  FORBID_TAGS: ['style', 'form'],
+  // Gives every id and name a prefix, see docTarget() in dom.js.
+  SANITIZE_NAMED_PROPS: true,
+};
 
 /**
  * Renders Markdown to sanitised HTML.
