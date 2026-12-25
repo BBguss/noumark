@@ -46,7 +46,7 @@ The core owns everything that touches the operating system. Logic that needs no 
 | Module | What it does |
 |---|---|
 | `drafts.rs` | Text of unsaved documents, one file per draft, written so that a crash leaves the old draft or the new one. A damaged draft is skipped, never deleted. |
-| `history.rs` | A version of a document for every save, in the app data folder. Autosaves within 2 minutes become one version. Limits: 30 days and 50 versions (both are settings; 0 versions stores no new ones), 20 MB per document, 200 MB in total. The first version of a file, and any version another program wrote, is kept as an original. |
+| `history.rs` | A version of a document for every save, in the app data folder. Autosaves within 2 minutes become one version. Limits: 30 days and 50 versions (both are settings; 0 versions stores no new ones), 5 MB per version, 20 MB per document, 200 MB in total. `history_save` says what became of each text (`kept`, `off` or `tooLarge`), so that the page promises nothing that isn't there. The first version of a file, and any version another program wrote, is kept as an original. |
 | `markdown.rs` | Finds links, wiki links and headings without rendering, and skips code. |
 | `index.rs`, `check.rs` | Which page links to which, resolving `[[page]]`, updating links after a rename; broken links and missing images. |
 | `search.rs`, `walk.rs`, `jobs.rs` | Text search and checks over a folder. They have a budget, skip binary files and stop when a newer job of the same kind starts. Results go to the frontend file by file through a channel. |
@@ -66,7 +66,7 @@ Plain ES modules bundled by Vite, with no UI framework, to keep startup fast and
 1. **markdown-it** parses the source with footnotes, KaTeX math (`markdown-it-texmath`) and highlight.js.
 2. A custom core rule adds `data-src="start:end"` (source line range) to every top-level block, also inside an HTML wrapper such as `<div align="center">`, and to complete blocks of HTML. Formulas and footnote marks carry their source in `data-raw`, so `srcmap.js` can map the text around them. This mapping powers block editing and change highlighting. It also gives headings stable ids for the outline, and turns `[ ]` / `[x]` into checkboxes that carry their source line.
 3. Front matter is rendered as a metadata card. Its lines are blanked rather than removed, so line numbers stay aligned with the file.
-4. The HTML is sanitised with **DOMPurify** before it reaches the DOM. Hooks rewrite local image addresses, drop inline styles, and remove `data-*` attributes that the pipeline didn't write itself, so HTML in a document can't pose as an editable block. Ids and anchor names get the prefix `user-content-`, so a heading can't take the id of a part of the app.
+4. The HTML is sanitised with **DOMPurify** before it reaches the DOM. Hooks rewrite local image addresses, drop inline styles, and remove `data-*` attributes that the pipeline didn't write itself, so HTML in a document can't pose as an editable block. Of class names only a short list stays (`LOOKS` in `md.js`: what the pipeline and its plugins write), so it can't look like a part of the app either. A plugin that writes a new class has to add it there. Ids and anchor names get the prefix `user-content-`, so a heading can't take the id of a part of the app.
 
 Mermaid is imported lazily, only when a document contains a diagram.
 
@@ -105,6 +105,7 @@ Modules with a * are loaded when they are first used, together with their own st
 |---|---|
 | `api.js` | The commands of the Rust core as functions; error texts |
 | `documents.js`, `drafts.js`, `recents.js`, `saveas.js` | Open documents and their order, keeping unsaved text safe, recent and pinned files, saving under a name |
+| `textsteps.js` | Undo steps for changes of the whole text in the source editor, which the text field itself can't undo |
 | `findreplace.js`, `tables.js`, `smart-paste.js`, `insert-menu.js`, `toc.js`, `images.js` | Editing Markdown source: each takes the text and a position, and returns the new text |
 | `callouts.js`, `wikilinks.js` | Plugins for markdown-it |
 | `diff.js`, `viewer.js`, `diagrams.js` | Rows of a comparison; zooming a picture; diagrams as SVG and PNG |
@@ -112,7 +113,7 @@ Modules with a * are loaded when they are first used, together with their own st
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.
 - **Block editing** replaces one rendered block with a textarea that holds `lines[start:end]`. When you commit, it splices the edited lines back into the source, saves and re-renders.
-- **Saving** is debounced (600 ms in the source editor, immediate for block edits and checkboxes). Every line keeps its own line ending. `document.js` runs one save at a time. On a `conflict` it merges both sets of changes line by line (`merge3` in `lines.js`); if they touch the same or neighbouring lines, it asks. When a save fails, the text stays in memory, the status bar says so, and saving is tried again.
+- **Saving** is debounced (600 ms in the source editor, immediate for block edits and checkboxes). Every line keeps its own line ending. `document.js` runs one save at a time. On a `conflict` it merges both sets of changes line by line (`merge3` in `lines.js`); if they touch the same or neighbouring lines, it asks. A merge waits until an open block editor is closed, because the block is found by its line numbers. When a save fails, the text stays in memory, the status bar says so, and saving is tried again.
 - **Live reload** compares the file on disk with the version last read or written. With unsaved edits, the next save merges the two. Undo steps are carried over to the new version. Blocks whose text changed get a `flash` class.
 - **Layout.** CSS grid with `--side-w`, `--content-w` and `--toc-w` custom properties. `fitWide()` measures tables, code blocks and diagrams that overflow the text column and widens them, centred on the column, up to the visible width. It runs again on resize through a `ResizeObserver`.
 

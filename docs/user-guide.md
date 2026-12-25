@@ -65,9 +65,9 @@ When a document opens, you see:
 Three buttons at its top switch between **Files**, **Search** and **Links**.
 
 - **Recent** is above the files: pinned files first, then those of today, yesterday and earlier. Right-click one to pin it, to remove it from the list or to show it in its folder. A file that is gone is marked.
-- **Files** have a menu too: right-click one to rename it (<kbd>F2</kbd>), to move it to the Recycle Bin (<kbd>Del</kbd>), or to make a new file or folder. If a new name would break links in other files, Noumark offers to change those links as well.
+- **Files** have a menu too: right-click one to rename it (<kbd>F2</kbd>), to move it to the Recycle Bin (<kbd>Del</kbd>), or to make a new file or folder. If a new name would break links in other files, Noumark offers to change those links as well. It also tells you before the rename if it couldn't look at every file.
 - **Search** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) looks through the text of every Markdown file in the folder. A click on a result opens the file at that line.
-- **Links** shows which files link to the open one, and every link in the folder that leads nowhere.
+- **Links** shows which files link to the open one, and every link in the folder that leads nowhere. A note says so if the folder is too large to check everything.
 
 ### Live reload
 
@@ -87,7 +87,7 @@ Press <kbd>Ctrl</kbd>+<kbd>.</kbd> to hide the side panels and title bar control
 
 Noumark saves automatically, and the file keeps its encoding and line endings. If a save fails, for example because another program locks the file, the status bar says *Save failed*, your text stays open and Noumark tries again. The file keeps its old content. If Noumark could store the new text next to it or in its own folder, the message says where.
 
-If another program changes the file while you edit it, Noumark merges both sets of changes. When both changed the same lines, it asks what to do: keep yours, use the version on disk, or save yours as a copy. It can show the differences, and the text you don't choose stays in the [version history](#version-history). <kbd>Esc</kbd> postpones the decision; nothing is written until you press <kbd>Ctrl</kbd>+<kbd>S</kbd> and choose.
+If another program changes the file while you edit it, Noumark merges both sets of changes. When both changed the same lines, it asks what to do: keep yours, use the version on disk, or save yours as a copy. It can show the differences, and says whether the text you don't choose stays in the [version history](#version-history). <kbd>Esc</kbd> postpones the decision; nothing is written until you press <kbd>Ctrl</kbd>+<kbd>S</kbd> and choose.
 
 Files with the read-only attribute, and files that are damaged or aren't text, can be read but not edited. Very large files (more than 4 million characters) are shown as plain text.
 
@@ -181,15 +181,15 @@ Use <kbd>↑</kbd>/<kbd>↓</kbd> to move, <kbd>Enter</kbd> to run and <kbd>Esc<
 <kbd>Ctrl</kbd>+<kbd>F</kbd> opens the find bar. If you've selected some text, it's used as the search term. Every match is highlighted.
 <kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd> jumps to the next / previous match, and <kbd>Esc</kbd> closes the bar. The **Aa** button makes capitals count.
 
-<kbd>Ctrl</kbd>+<kbd>H</kbd> opens the source editor and a second row to **replace** one match or all of them. Noumark keeps a version of the text before it replaces all.
+<kbd>Ctrl</kbd>+<kbd>H</kbd> opens the source editor and a second row to **replace** one match or all of them. Noumark keeps a version of the text before it replaces all, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the replacement back.
 
 To search in every file of the folder, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.
 
 ## Version history
 
-Noumark keeps a version of a document every time it saves it, on your computer only. Open **Version history** from the File menu, the menu of a tab or file, or the command palette. The list takes the place of the outline. Choose a version to see what is different from the current text, or the whole text of that version, and **Restore** to bring it back. The text from before stays in the list as well.
+Noumark keeps a version of a document every time it saves it, on your computer only. Open **Version history** from the File menu, the menu of a tab or file, or the command palette. The list takes the place of the outline. Choose a version to see what is different from the current text, or the whole text of that version, and **Restore** to bring it back. The text from before stays in the list as well, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings it back.
 
-Automatic saves within two minutes count as one version; <kbd>Ctrl</kbd>+<kbd>S</kbd> always makes its own. Noumark keeps 50 versions of each file for 30 days, and 200 MB in total. You can change the first two, turn it off or delete all versions in the settings.
+Automatic saves within two minutes count as one version; <kbd>Ctrl</kbd>+<kbd>S</kbd> always makes its own. Noumark keeps 50 versions of each file for 30 days, and 200 MB in total. You can change the first two, turn it off or delete all versions in the settings. A text of more than 5 MB, or one without a file, gets no versions. Noumark tells you when something you do relies on a version that couldn't be kept.
 
 ## Printing and exporting
 
@@ -226,7 +226,7 @@ Noumark uses [markdown-it](https://github.com/markdown-it/markdown-it) (CommonMa
 - **Syntax highlighting** for common languages, plus PowerShell, Dockerfile and Nginx
 - **Mermaid** diagrams in ```` ```mermaid ```` code blocks
 - **KaTeX** math: `$inline$` and `$$display$$`
-- Inline HTML such as `<kbd>`, `<details>` and `<mark>`, sanitised for safety
+- Inline HTML such as `<kbd>`, `<details>` and `<mark>`, sanitised for safety. Styles and class names of your own are left out
 - Images relative to the document, for example `![](./img/shot.png)`, or to the repository root (`/img/shot.png`), including `<picture>` with a version for dark themes
 
 See [`examples/showcase.md`](../examples/showcase.md) for a document that uses all of these.
