@@ -14,7 +14,7 @@ import { MD_RE, basename } from './paths.js';
 import { prefs } from './prefs.js';
 import { fillRows, rowKeys } from './rows.js';
 import { openSettings } from './settings.js';
-import { state } from './state.js';
+import { current, state } from './state.js';
 import { t } from './strings.js';
 import { clock, dayName } from './time.js';
 
@@ -277,14 +277,21 @@ function paintDiff({ top = false } = {}) {
 }
 
 async function restore() {
-  const { path, text, list, id } = view;
+  const mine = view;
+  const { text, list, id } = mine;
   if (text === null || refused()) return;
   const when = label(list.find((v) => v.id === id));
-  // What is there now can be brought back in the same way.
-  const kept = await keepVersion(path, state.source);
-  if (view?.path !== path || state.path !== path) return;
+  const doc = current();
+  let source;
+  let kept;
+  do {
+    // What is there now can be brought back in the same way.
+    ({ source } = doc);
+    kept = await keepVersion(doc.path, source);
+    if (view !== mine || doc !== current()) return;
+  } while (doc.source !== source);
   close();
   commitSource(text, { flash: true });
-  if (state.mode === 'edit') sourceEl.focus(); // for Ctrl+Z
+  if (doc.mode === 'edit') sourceEl.focus(); // for Ctrl+Z
   toast(t(kept.text ? 'history.restored' : 'history.restoredOnly', { when }));
 }

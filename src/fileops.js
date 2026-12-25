@@ -106,11 +106,12 @@ async function targetOf(from, dest, wiki) {
 
 /** Creates the page a broken link in the file `from` leads to, and opens it. */
 export async function createLinked(from, dest, wiki = false) {
+  const { root } = state;
   try {
     const path = await targetOf(from, dest, wiki);
     if (!path) throw 'invalid';
     const parents = [];
-    for (let d = dirname(path); d.length > state.root.length; d = dirname(d)) parents.unshift(d);
+    for (let d = dirname(path); d.length > root.length; d = dirname(d)) parents.unshift(d);
     const there = parents.length ? await files.exist(parents) : [];
     for (const [i, dir] of parents.entries()) if (there[i] === false) await files.createFolder(folderOf(dir), basename(dir));
     const made = await files.create(folderOf(path), basename(path));

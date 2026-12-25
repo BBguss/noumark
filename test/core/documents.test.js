@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import * as D from '../../src/core/documents.js';
-import { state } from '../../src/state.js';
 
 const titles = (s) => s.docs.map((d) => d.title).join(' ');
 const open = (...names) => names.reduce((s, n) => D.openPath(s, `C:\\n\\${n}.md`), D.emptyDocuments());
@@ -81,13 +80,4 @@ test('a missing or damaged session gives an empty state', () => {
   }
   const s = D.fromSession({ v: 1, docs: [{ path: 'C:\\a.md' }, { path: 'c:/A.md' }], active: 1 });
   expect(titles(s)).toBe('a.md');
-});
-
-test('a buffer moves everything that belongs to the document', () => {
-  const app = { ...state, path: 'C:\\a.md', source: 'text', root: 'C:\\' };
-  const buffer = D.takeBuffer(app);
-  expect(Object.keys(buffer).concat(D.WINDOW_FIELDS).sort()).toEqual(Object.keys(state).sort());
-  Object.assign(app, { path: 'C:\\b.md', source: 'other', root: 'C:\\new' });
-  D.putBuffer(app, buffer);
-  expect(app).toMatchObject({ path: 'C:\\a.md', source: 'text', root: 'C:\\new' });
 });

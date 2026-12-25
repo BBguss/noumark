@@ -1,0 +1,358 @@
+// Files can answer late. What was started for one document must never change
+// another one that is on screen, or in the same tab, by the time it ends.
+
+import { expect, test } from 'vitest';
+import { bootApp, tick, until } from './helpers/app.js';
+
+const A = 'C:\\notes\\a.md';
+const B = 'C:\\notes\\b.md';
+const NEW = 'C:\\notes\\new.md';
+const AUTOSAVE = 700; // a little more than the time after which a change is saved
+
+/**
+ * An app in which single answers of the core can be held back:
+ * later('read_document', B) keeps the next answer until give() is called. What
+ * it says, and what it did to the files, is from the moment it was asked.
+ */
+async function boot({ files = { [A]: 'one\n', [B]: 'other\n' }, ...options } = {}) {
+  const app = await bootApp({ files, open: A, ...options, commands: { 'plugin:dialog|save': () => NEW, ...options.commands } });
+  const held = [];
+  const { invoke } = window.__TAURI_INTERNALS__;
+  window.__TAURI_INTERNALS__.invoke = async (cmd, args = {}, ...rest) => {
+    const at = held.findIndex((h) => h.cmd === cmd && (!h.path || h.path === args.path));
+    if (at < 0) return invoke(cmd, args, ...rest);
+    const [h] = held.splice(at, 1);
+    const answer = invoke(cmd, args, ...rest);
+    answer.catch(() => {});
+    h.asked = true;
+    await h.wait;
+    return answer;
+  };
+  const later = (cmd, path) => {
+    const h = { cmd, path, asked: false };
+    h.wait = new Promise((give) => (h.give = give));
+    held.push(h);
+    return h;
+  };
+  const document = await import('../src/document.js');
+  const tabs = await import('../src/tabs.js');
+  return { ...app, later, openFile: document.openFile, tabs, asked: (h) => until(() => h.asked, h.cmd) };
+}
+
+const names = () => [...document.querySelectorAll('.tab-name')].map((e) => e.textContent.trim());
+const tabTo = async (app, path) => {
+  await app.tabs.showTab(app.tabs.tabOf(path).id);
+  await until(() => app.state.path === path);
+};
+/** Two tabs, with A on screen. */
+async function bootTwo(options) {
+  const app = await boot(options);
+  await app.openFile(B, { newTab: true });
+  await tabTo(app, A);
+  return app;
+}
+/** Two tabs from last time, of which only the first was read. */
+const bootCold = (options = {}) =>
+  boot({ open: undefined, ...options, prefs: { session: { v: 1, active: 0, docs: [A, B].map((path) => ({ path, title: '', untitled: null, draft: null, view: {} })) } } });
+const answer = async (app, choice) => {
+  await until(() => !app.$('#ask').hidden, 'a question');
+  app.$(`#ask [data-choice="${choice}"]`).click();
+};
+
+// ───────── Save as ─────────
+
+test('closing the only tab while Save as still writes', async () => {
+  const app = await boot();
+  const written = app.later('save_document', NEW);
+  app.key('S', { ctrlKey: true, shiftKey: true });
+  await app.asked(written);
+  app.key('w', { ctrlKey: true });
+  await tick(30);
+  written.give();
+  await until(() => app.$('#app').classList.contains('welcome'));
+  await tick(AUTOSAVE);
+  expect(app.onDisk(NEW)).toBe('one\n');
+  expect(app.onDisk(A)).toBe('one\n');
+  expect(app.state.path).toBe(null);
+});
+
+test('Save as while a file is on its way into the tab', async () => {
+  const app = await boot();
+  const read = app.later('read_document', B);
+  const written = app.later('save_document', NEW);
+  const opening = app.openFile(B);
+  await app.asked(read);
+  app.key('S', { ctrlKey: true, shiftKey: true });
+  await app.asked(written);
+  read.give();
+  await tick(30);
+  written.give();
+  expect(await opening).toBe('opened');
+  await tick(AUTOSAVE);
+  expect(app.onDisk(NEW)).toBe('one\n');
+  expect(app.onDisk(B)).toBe('other\n');
+  expect(app.state).toMatchObject({ path: B, source: 'other\n' });
+  expect(app.state.back.map((step) => step.path)).toEqual([NEW]);
+});
+
+test('Save as for a document that another one has replaced on screen', async () => {
+  let choose;
+  const app = await boot({ commands: { 'plugin:dialog|save': () => new Promise((r) => (choose = r)) } });
+  app.key('S', { ctrlKey: true, shiftKey: true });
+  await until(() => choose);
+  await app.emit('open-file', B); // from Explorer
+  await until(() => app.state.path === B);
+  choose(NEW);
+  await until(() => app.disk.has(NEW), 'the new file');
+  await until(() => names().join() === 'new,b');
+  expect(app.onDisk(NEW)).toBe('one\n');
+  expect(app.state).toMatchObject({ path: B, source: 'other\n' });
+  await tabTo(app, NEW);
+  expect(app.state.source).toBe('one\n');
+});
+
+test('the question about a new document is about that one, whatever is on screen', async () => {
+  for (const choice of ['save', 'discard']) {
+    const app = await boot();
+    app.key('n', { ctrlKey: true });
+    await until(() => app.state.untitled === 1);
+    app.type(app.$('#source'), 'my notes\n');
+    app.key('w', { ctrlKey: true });
+    await until(() => !app.$('#ask').hidden, 'a question');
+    await app.emit('open-file', B);
+    await until(() => app.state.path === B);
+    await answer(app, choice);
+    await until(() => names().join() === 'a,b', choice);
+    await tick(AUTOSAVE);
+    expect(app.onDisk(B)).toBe('other\n');
+    expect(app.state).toMatchObject({ path: B, source: 'other\n' });
+    expect(app.disk.has(NEW) && app.onDisk(NEW)).toBe(choice === 'save' && 'my notes\n');
+    expect(app.drafts.size).toBe(0);
+  }
+});
+
+test('a tab that is closed twice asks once', async () => {
+  const app = await boot();
+  app.key('n', { ctrlKey: true });
+  await until(() => app.state.untitled === 1);
+  app.type(app.$('#source'), 'my notes\n');
+  const { id } = app.tabs.activeTab();
+  const closing = [app.tabs.closeTab(id), app.tabs.closeTab(id)];
+  await answer(app, 'discard');
+  await Promise.all(closing);
+  await tick(30);
+  expect(app.$('#ask').hidden).toBe(true);
+  expect(app.state).toMatchObject({ path: A, source: 'one\n' });
+});
+
+// ───────── opening ─────────
+
+test('a file that was saved while it was read again', async () => {
+  const app = await boot();
+  app.key('e', { ctrlKey: true });
+  const read = app.later('read_document', A);
+  const opening = app.openFile(A); // a link to itself
+  await app.asked(read);
+  app.type(app.$('#source'), 'one\ntwo\n');
+  await until(() => app.onDisk(A) === 'one\ntwo\n');
+  read.give();
+  await opening;
+  expect(app.state.source).toBe('one\ntwo\n');
+  expect(app.$('#source').value).toBe('one\ntwo\n');
+});
+
+test('a file that got another name while it was read', async () => {
+  const app = await bootCold();
+  const read = app.later('read_document', B);
+  const showing = app.tabs.showTab(app.tabs.tabOf(B).id);
+  await app.asked(read);
+  app.disk.set(NEW, app.disk.get(B));
+  app.disk.delete(B);
+  app.tabs.moved(B, NEW);
+  read.give();
+  await showing;
+  expect(app.state).toMatchObject({ path: NEW, source: 'other\n' });
+  expect(app.called('watch_file').at(-1).path).toBe(NEW);
+});
+
+test('a failure that comes when the tab is shown already', async () => {
+  let fail;
+  let reads = 0;
+  const app = await bootCold({
+    commands: {
+      read_document({ path }, disk) {
+        if (path === B && ++reads === 1) return new Promise((_, no) => (fail = () => no('timeout')));
+        return { text: disk.get(path), encoding: 'utf-8', readOnly: null, root: 'C:\\notes', stamp: disk.get(path) };
+      },
+    },
+  });
+  const { id } = app.tabs.tabOf(B);
+  const first = app.tabs.showTab(id);
+  await until(() => fail);
+  expect(await app.tabs.showTab(id)).toBe('opened');
+  fail();
+  expect(await first).toBe('superseded');
+  expect(app.tabs.activeTab()).toMatchObject({ id, path: B });
+  expect(app.state.path).toBe(B);
+  expect(names()).toEqual(['a', 'b']);
+});
+
+test('text typed into a tab that is being closed is asked about', async () => {
+  const app = await bootCold();
+  app.key('n', { ctrlKey: true });
+  await until(() => app.state.untitled === 1);
+  await app.tabs.closeTab(app.tabs.tabOf(A).id);
+  const read = app.later('read_document', B);
+  const closing = app.tabs.closeTab();
+  await app.asked(read);
+  app.type(app.$('#source'), 'my notes\n');
+  read.give();
+  await until(() => !app.$('#ask').hidden, 'a question');
+  expect(app.state.source).toBe('my notes\n');
+  app.key('Escape');
+  expect(await closing).toBe(false);
+  expect(app.state.source).toBe('my notes\n');
+  expect(names()).toHaveLength(2);
+});
+
+// ───────── closing the window ─────────
+
+/** What the files and drafts hold at the moment the window goes. */
+function atTheEnd(app) {
+  const { invoke } = window.__TAURI_INTERNALS__;
+  let end = null;
+  window.__TAURI_INTERNALS__.invoke = (cmd, ...rest) => {
+    if (cmd === 'plugin:window|destroy') end = { a: app.onDisk(A), drafts: [...app.drafts.values()].map((d) => d.content) };
+    return invoke(cmd, ...rest);
+  };
+  return () => until(() => end, 'the window to close');
+}
+
+test('closing the window takes along what is typed until it is gone', async () => {
+  const app = await boot();
+  app.key('n', { ctrlKey: true });
+  await until(() => app.state.untitled === 1);
+  app.type(app.$('#source'), 'my');
+  const end = atTheEnd(app);
+  const stored = app.later('draft_save');
+  app.emit('tauri://close-requested', null);
+  await app.asked(stored);
+  app.type(app.$('#source'), 'my notes');
+  stored.give();
+  expect((await end()).drafts).toEqual(['my notes']);
+});
+
+test('the same for text that has a file', async () => {
+  const app = await boot();
+  app.key('n', { ctrlKey: true });
+  await until(() => app.state.untitled === 1);
+  app.type(app.$('#source'), 'my notes');
+  await tabTo(app, A);
+  app.key('e', { ctrlKey: true });
+  const end = atTheEnd(app);
+  const stored = app.later('draft_save');
+  app.emit('tauri://close-requested', null);
+  await app.asked(stored);
+  app.type(app.$('#source'), 'one\ntwo\n');
+  stored.give();
+  expect(await end()).toEqual({ a: 'one\ntwo\n', drafts: ['my notes'] });
+});
+
+// ───────── other late answers ─────────
+
+test('Ctrl+S keeps a version of the document it was pressed in', async () => {
+  const app = await bootTwo();
+  app.key('e', { ctrlKey: true });
+  app.type(app.$('#source'), 'one\ntwo\n');
+  const written = app.later('save_document', A);
+  app.key('s', { ctrlKey: true });
+  await app.asked(written);
+  const switching = tabTo(app, B);
+  await tick(20);
+  written.give();
+  await switching;
+  await until(() => app.called('history_save').some((v) => v.manual));
+  expect(app.called('history_save').filter((v) => v.manual)).toMatchObject([{ path: A, content: 'one\ntwo\n' }]);
+});
+
+test('a save that waited does not ask what was just answered', async () => {
+  const app = await boot({ commands: { save_document: () => ({ status: 'missing' }) } });
+  app.key('e', { ctrlKey: true });
+  const written = app.later('save_document', A);
+  app.type(app.$('#source'), 'two\n');
+  await app.asked(written);
+  app.type(app.$('#source'), 'three\n');
+  await tick(AUTOSAVE);
+  written.give();
+  await until(() => !app.$('#ask').hidden, 'a question');
+  app.key('Escape'); // decide later
+  await tick(50);
+  expect(app.$('#ask').hidden).toBe(true);
+  expect(app.$('#save-state').dataset.state).toBe('paused');
+});
+
+test('a link leads nowhere once another document is on screen', async () => {
+  const link = '[next](c.md) [[c]]\n';
+  const C = 'C:\\notes\\c.md';
+  const app = await bootTwo({ files: { [A]: link, [B]: 'other\n', [C]: 'third\n' }, commands: { resolve_link: () => ({ kind: 'markdown', path: C }), resolve_wiki: () => C } });
+  for (const [cmd, selector] of [['resolve_link', 'a:not(.wikilink)'], ['resolve_wiki', 'a.wikilink']]) {
+    await tabTo(app, A);
+    await until(() => app.state.root);
+    const resolved = app.later(cmd);
+    (await until(() => app.$(`#doc ${selector}`))).click();
+    await app.asked(resolved);
+    await tabTo(app, B);
+    resolved.give();
+    await tick(50);
+    expect(app.state.path).toBe(B);
+    expect(names()).toEqual(['a', 'b']);
+  }
+});
+
+test('the table of contents is brought up to date where that was asked for', async () => {
+  const text = '<!-- toc -->\n<!-- /toc -->\n\n## One\n';
+  const app = await bootTwo({ files: { [A]: text, [B]: text } });
+  const { updateToc } = await import('../src/editing.js');
+  const updating = updateToc();
+  const switching = tabTo(app, B);
+  await Promise.all([updating, switching]);
+  await tick(AUTOSAVE);
+  expect(app.onDisk(B)).toBe(text);
+});
+
+test('a picture arrives although the text was changed meanwhile, but not in another file of the tab', async () => {
+  for (const [meanwhile, text] of [
+    [(app) => app.type(app.$('#source'), 'Look: '), 'Look: ![x](assets/x.png)'],
+    [(app) => app.openFile(B), 'other\n'],
+  ]) {
+    const app = await boot({ commands: { add_image: () => ({ link: 'assets/x.png' }) } });
+    app.key('e', { ctrlKey: true });
+    const { insertPictures } = await import('../src/paste.js');
+    const stored = app.later('add_image');
+    const inserting = insertPictures(['D:\\x.png']);
+    await app.asked(stored);
+    await meanwhile(app);
+    app.$('#source').setSelectionRange(99, 99);
+    stored.give();
+    await inserting;
+    expect(app.state.source).toBe(text);
+  }
+});
+
+test('restoring a version keeps the text that is there by then', async () => {
+  const app = await boot({
+    commands: { history_list: () => [{ id: '1.md', time: Date.now() - 60_000, kind: 'auto', size: 4 }], history_read: () => 'old\n' },
+  });
+  const { openHistory } = await import('../src/history.js');
+  await openHistory();
+  await until(() => app.$('.diff'));
+  const kept = app.later('history_save');
+  app.$('[data-do="restore"]').click();
+  await app.asked(kept);
+  app.disk.set(A, 'newer\n');
+  await app.emit('file-changed', A);
+  await until(() => app.state.source === 'newer\n');
+  kept.give();
+  await until(() => app.onDisk(A) === 'old\n');
+  expect(app.called('history_save').filter((v) => v.manual).map((v) => v.content)).toEqual(['one\n', 'newer\n']);
+});

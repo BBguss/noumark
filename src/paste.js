@@ -8,9 +8,8 @@ import { sourceEl, toast } from './dom.js';
 import { changeSource, pickImage } from './editing.js';
 import { floatAt } from './float.js';
 import { icon } from './icons.js';
-import { state } from './state.js';
+import { current, state } from './state.js';
 import { t } from './strings.js';
-import { activeTab } from './tabs.js';
 
 function put(from, to, text) {
   const { value } = sourceEl;
@@ -90,11 +89,11 @@ sourceEl.parentElement.addEventListener(
 
 /** Stores pictures next to the document and links them where the cursor is. */
 export async function insertPictures(items) {
-  if (!state.path) return toast(t('paste.saveFirst'));
-  const tab = activeTab();
-  const { markdown, failed } = await insertImages(state.path, items);
+  const doc = current();
+  if (!doc.path) return toast(t('paste.saveFirst'));
+  const { markdown, failed } = await insertImages(doc.path, items);
   if (markdown) {
-    if (activeTab() === tab && state.mode === 'edit') put(sourceEl.selectionStart, sourceEl.selectionEnd, markdown);
+    if (doc === current() && doc.mode === 'edit') put(sourceEl.selectionStart, sourceEl.selectionEnd, markdown);
     else toast(t('paste.elsewhere'));
   }
   if (failed.length) toast(t('paste.failed', { name: failed[0].name, error: errorText(failed[0].error) }));

@@ -5,7 +5,7 @@ import { history } from './core/api.js';
 import { commitBlockEdit, fmtbar } from './editing.js';
 import { closeFind } from './find.js';
 import { closeTable } from './handles.js';
-import { state } from './state.js';
+import { current } from './state.js';
 
 /**
  * Stores `text` as a version of its own before a big change, and `before`, the
@@ -21,11 +21,11 @@ export async function keepVersion(path, text, before = null) {
 let view = null;
 
 export async function openHistory() {
-  const { path } = state;
-  if (!path) return;
+  const doc = current();
+  if (!doc.path) return;
   view ??= await import('./history-view.js');
-  if (state.path !== path) return;
-  if (state.blockEdit) commitBlockEdit();
+  if (doc !== current()) return;
+  if (doc.blockEdit) commitBlockEdit();
   fmtbar.hide();
   closeFind();
   closeTable();

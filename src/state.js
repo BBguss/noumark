@@ -1,11 +1,13 @@
-// State of the open document. One object, shared by every module.
+// The documents, and which of them is on screen.
 //
-// Every tab has its own set of document fields; those of the tab on screen are
-// in `state`, the others wait in tabs.js.
+// Every document is an object of its own, from being opened until its tab is
+// closed or shows another file. `state` has the fields of the one on screen, so
+// it means another document after an `await`. Work that waits for something
+// takes current() first, and then reads and changes only that object.
 
 import { noSteps } from './core/textsteps.js';
 
-/** The document fields of an empty tab. */
+/** An empty tab. */
 export const newDocument = () => ({
   path: null,
   untitled: null, // the number in "Untitled 1", for a document without a file
@@ -38,8 +40,14 @@ export const newDocument = () => ({
   steps: noSteps(), // for the source editor, see changeSource()
 });
 
+let doc = newDocument();
+/** The document on screen. */
+export const current = () => doc;
+export function setCurrent(next) {
+  doc = next;
+}
+
 export const state = {
-  ...newDocument(),
   // The folder in the sidebar belongs to the window.
   files: [],
   truncated: false,
@@ -48,8 +56,11 @@ export const state = {
   openDirs: new Set(),
   newDirs: new Set(), // folders made here that hold no Markdown file yet
 };
+for (const key of Object.keys(doc)) {
+  Object.defineProperty(state, key, { enumerable: true, get: () => doc[key], set: (value) => (doc[key] = value) });
+}
 
 /** Whether the tab shows a document, and not the start screen. */
-export const isOpen = () => !!state.path || state.untitled !== null;
+export const isOpen = (d = doc) => !!d.path || d.untitled !== null;
 
 export const sourceLines = () => state.source.split('\n');

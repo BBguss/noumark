@@ -10,7 +10,7 @@ import { moveOffsets } from './lines.js';
 import { dirname } from './paths.js';
 import { prefs } from './prefs.js';
 import { renderDoc } from './render.js';
-import { isOpen, state, sourceLines } from './state.js';
+import { current, isOpen, state, sourceLines } from './state.js';
 import { t } from './strings.js';
 
 function autosize(ta) {
@@ -166,7 +166,9 @@ export function commitSource(next, { flash = false } = {}) {
 /** Writes the headings as they are now into the table of contents in the text. */
 export async function updateToc() {
   if (!isOpen() || refused()) return;
+  const doc = current();
   const { findTocs, refreshTocs } = await import('./core/toc.js');
+  if (doc !== current() || refused()) return;
   if (state.rendered !== state.source) renderDoc(); // finds the headings
   const { source } = state;
   if (!findTocs(source).length) return toast(t('toc.none'));

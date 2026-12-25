@@ -163,18 +163,3 @@ export function fromSession(data, { hasDraft = () => true } = {}) {
   const wanted = ids[data.active] ?? s.docs[0]?.id;
   return wanted ? { ...activate(s, wanted), recent: [wanted] } : s;
 }
-
-// ───────── buffers ─────────
-
-// Fields of the shared app state (state.js) that belong to the window; all
-// others describe the open document and move with its tab.
-export const WINDOW_FIELDS = ['files', 'truncated', 'deeper', 'root', 'openDirs', 'newDirs'];
-
-/** Takes the open document out of the app state. Flush pending saves first. */
-export function takeBuffer(app) {
-  return Object.fromEntries(Object.entries(app).filter(([k]) => !WINDOW_FIELDS.includes(k)));
-}
-
-export function putBuffer(app, buffer) {
-  Object.assign(app, buffer);
-}

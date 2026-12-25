@@ -1,5 +1,5 @@
 // The open tabs: switching, closing, and bringing them back the next time the
-// app starts. The document on screen lives in `state`; the others wait here.
+// app starts. The documents that are not on screen wait here.
 
 import { drafts, errorText } from './core/api.js';
 import * as D from './core/documents.js';
@@ -10,7 +10,7 @@ import { scrollToId } from './navigation.js';
 import { basename } from './paths.js';
 import { showPlace } from './place.js';
 import { store } from './prefs.js';
-import { isOpen, newDocument, state } from './state.js';
+import { current, isOpen, newDocument, setCurrent, state } from './state.js';
 import { t } from './strings.js';
 import { paintTabs } from './tabbar.js';
 
@@ -22,13 +22,17 @@ function withStartTab(s) {
 const isStart = (d) => !d.path && d.untitled === null;
 
 let docs = withStartTab(D.emptyDocuments());
-const buffers = new Map(); // tab id -> its document fields
+const buffers = new Map(); // tab id -> its document, for tabs that are not on screen
 let restored = false; // until then the stored session must stay as it is
 
 export const allTabs = () => docs.docs;
 export const activeTab = () => D.activeDoc(docs);
 export const tabOf = (path) => D.docByPath(docs, path);
 export const canReopen = () => docs.closed.length > 0;
+
+const idOf = (doc) => (doc === current() ? docs.active : [...buffers].find(([, d]) => d === doc)?.[0]);
+/** Whether a document still has a tab, on screen or not. */
+export const hasTab = (doc) => idOf(doc) !== undefined;
 
 /** The name of a document, as shown to the user. */
 export const tabName = (d) => (d.path ? basename(d.path) : d.untitled !== null ? t('tab.untitled', { n: d.untitled }) : t('tab.new'));
@@ -67,31 +71,39 @@ const keeper = createDraftKeeper({
 });
 
 /**
- * Brings the tab and the draft in step with the open document. Runs after every
+ * Brings the tab and the draft of a document in step with it. Runs after every
  * change of its text or save state. A draft exists only for text that isn't on
  * its way into the file: new documents, open questions, failed or slow saves,
- * and a save that waits for the block being edited.
+ * a save that waits for the block being edited, and tabs that are not on screen.
  */
-export function track() {
-  const dirty = isDirty();
-  if (dirty && (!state.path || state.paused || state.saveError || state.blockEdit || isSaveSlow())) {
-    state.draft ??= newDraftId();
-    const eol = typeof state.eols === 'string' ? state.eols : '\n';
-    keeper.update({ id: state.draft, title: tabName(state), path: state.path, eol, content: state.source });
-  } else if (!dirty && state.draft) {
-    keeper.drop(state.draft);
-    state.draft = null;
+export function track(doc = current()) {
+  const id = idOf(doc);
+  if (id === undefined) return;
+  const dirty = isDirty(doc);
+  if (dirty && (!doc.path || doc.paused || doc.saveError || doc.blockEdit || doc !== current() || isSaveSlow())) {
+    doc.draft ??= newDraftId();
+    const eol = typeof doc.eols === 'string' ? doc.eols : '\n';
+    keeper.update({ id: doc.draft, title: tabName(doc), path: doc.path, eol, content: doc.source });
+  } else if (!dirty && doc.draft) {
+    keeper.drop(doc.draft);
+    doc.draft = null;
   }
-  const tab = activeTab();
-  const { path, untitled, draft } = state;
+  const tab = D.docById(docs, id);
+  const { path, untitled, draft } = doc;
   const now = { path, untitled, draft, dirty, title: path ? basename(path) : '' };
-  if (Object.keys(now).some((k) => now[k] !== tab[k])) set(D.update(docs, tab.id, now));
+  if (Object.keys(now).some((k) => now[k] !== tab[k])) set(D.update(docs, id, now));
 }
+
+const renames = []; // [from, to], everything that got another name since the start
+export const renameCount = () => renames.length;
+/** Where a file is now that was at `path` when renameCount() was `since`. */
+export const placeOf = (path, since) => renames.slice(since).reduce((p, [from, to]) => D.movedPath(p, from, to) ?? p, path);
 
 /** Follows a file or folder that got another name, in every tab and its history. */
 export function moved(from, to) {
+  renames.push([from, to]);
   const follow = (step) => ({ ...step, path: D.movedPath(step.path, from, to) ?? step.path });
-  for (const doc of [state, ...buffers.values()]) {
+  for (const doc of [current(), ...buffers.values()]) {
     if (doc.path) doc.path = follow(doc).path;
     doc.back = doc.back.map(follow);
     doc.fwd = doc.fwd.map(follow);
@@ -105,17 +117,18 @@ const viewOf = ({ mode, scroll, stamp }) => ({ mode, scroll, stamp });
 
 /** Takes the document off the screen. Call setAside() first. */
 function stash() {
-  clearTimeout(state.saveTimer);
-  state.scroll = scroller.scrollTop;
-  if (state.mode === 'edit') state.caret = [sourceEl.selectionStart, sourceEl.selectionEnd, sourceEl.scrollTop];
-  buffers.set(docs.active, D.takeBuffer(state));
-  docs = D.update(docs, docs.active, { view: viewOf(state) });
+  const doc = current();
+  clearTimeout(doc.saveTimer);
+  doc.scroll = scroller.scrollTop;
+  if (doc.mode === 'edit') doc.caret = [sourceEl.selectionStart, sourceEl.selectionEnd, sourceEl.scrollTop];
+  buffers.set(docs.active, doc);
+  docs = D.update(docs, docs.active, { view: viewOf(doc) });
 }
 
 /** Starts an empty tab next to the active one and makes it the active tab. */
 export function addTab() {
   stash();
-  Object.assign(state, newDocument());
+  setCurrent(newDocument());
   set(withStartTab(docs));
 }
 
@@ -148,25 +161,32 @@ export async function showTab(id, { hash, place } = {}) {
     return 'opened';
   }
   const mine = nextTurn();
-  const tab = D.docById(docs, id);
   const waited = buffers.has(id);
+  // Null once something else was asked for, or the tab was closed.
+  const tabNow = () => (isTurn(mine) ? D.docById(docs, id) : null);
   let doc;
+  let tab;
   do {
     await setAside();
-    try {
-      doc = buffers.get(id) ?? (await load(tab));
-    } catch (error) {
+    tab = tabNow();
+    if (!tab) return 'superseded';
+    let error = null;
+    doc = buffers.get(id) ?? (await load(tab).catch((e) => ((error = e), null)));
+    const now = tabNow();
+    if (!now) return 'superseded';
+    // The file may have got another name while it was read.
+    if (now.path !== tab.path) doc = null;
+    else if (!doc) {
       toast(t('open.failed', { error: errorText(error) }));
       set(D.close(docs, id));
       return 'failed';
     }
-    if (!isTurn(mine) || !D.docById(docs, id)) return 'superseded';
-  } while (needsSaving());
+  } while (!doc || needsSaving());
   stash();
   buffers.delete(id);
   docs = D.activate(docs, id);
-  D.putBuffer(state, doc);
-  present({ scroll: state.scroll, hash, place });
+  setCurrent(doc);
+  present({ scroll: doc.scroll, hash, place });
   set(docs);
   // Another program may have changed the file while its tab was not watched.
   if (waited) reloadFromDisk();
@@ -205,16 +225,22 @@ export function stepTab(by) {
 
 /** Closes a tab. Asks about text that would be lost; resolves to whether it closed. */
 export async function closeTab(id = docs.active) {
-  const tab = D.docById(docs, id);
-  if (!tab) return false;
-  if (id !== docs.active && tab.dirty && (await showTab(id)) !== 'opened') return false;
-  while (id === docs.active && (state.blockEdit || isDirty())) if (!(await settle())) return false;
-  while (id === docs.active) {
-    const next = D.close(docs, id).active;
-    if (next === null) {
-      addTab();
-      present();
-    } else if ((await showTab(next)) === 'superseded') return false;
+  if (!D.docById(docs, id)) return false;
+  // Typing can go on while a save is under way or the next tab is read, so
+  // after every step the tab is looked at again.
+  for (let tab; (tab = D.docById(docs, id)); ) {
+    if (id !== docs.active) {
+      if (!tab.dirty) break;
+      if ((await showTab(id)) !== 'opened') return false;
+    } else if (needsSaving() || isDirty()) {
+      if (!(await settle())) return false;
+    } else {
+      const next = D.close(docs, id).active;
+      if (next === null) {
+        addTab();
+        present();
+      } else if ((await showTab(next)) === 'superseded') return false;
+    }
   }
   buffers.delete(id);
   set(D.close(docs, id));
@@ -238,19 +264,14 @@ export async function reopenTab() {
 
 /** Before the window closes. Resolves to whether nothing can get lost. */
 export async function settleAll() {
-  if (state.path && !(await settle())) return false;
-  for (const { id } of docs.docs) {
-    const tab = D.docById(docs, id);
-    if (!tab?.path || !tab.dirty || id === docs.active) continue;
-    if ((await showTab(id)) !== 'opened' || !(await settle())) return false;
-  }
-  // New documents stay behind as drafts and open again next time.
-  if (!state.path) await setAside();
-  await keeper.flush();
-  for (const { id, draft } of docs.docs) {
-    if (!failedDrafts.has(draft)) continue;
-    if ((await showTab(id)) !== 'opened' || !(await settle())) return false;
-  }
+  const next = () => (state.path && (needsSaving() || isDirty()) ? activeTab() : docs.docs.find((d) => (d.path && d.dirty) || failedDrafts.has(d.draft)));
+  // One can go on typing until the window is gone.
+  do {
+    for (let tab; (tab = next()); ) if ((await showTab(tab.id)) !== 'opened' || !(await settle())) return false;
+    // New documents stay behind as drafts and open again next time.
+    await setAside();
+    await keeper.flush();
+  } while (next() || needsSaving() || keeper.pending);
   state.scroll = scroller.scrollTop;
   docs = D.update(docs, docs.active, { view: viewOf(state) });
   saveSession();

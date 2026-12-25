@@ -8,7 +8,7 @@ import { $, docTarget, scroller, smooth, toast } from './dom.js';
 import { createLinked } from './fileops.js';
 import { slugify } from './md.js';
 import { basename, decodeUri } from './paths.js';
-import { state } from './state.js';
+import { current, state } from './state.js';
 import { t } from './strings.js';
 
 export function updateNav() {
@@ -60,10 +60,12 @@ export async function handleLink(href, { newTab = false } = {}) {
   if (href.startsWith('#')) return scrollToId(decodeUri(href.slice(1)));
   const failed = (e) => toast(t('link.failed', { error: errorText(e) }));
   if (/^(https?:|mailto:)/i.test(href)) return invoke('open_external', { target: href }).catch(failed);
-  if (!state.path || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
+  const doc = current();
+  if (!doc.path || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
   const [p, hash] = href.split('#');
   if (!p) return;
-  const { kind, path } = await invoke('resolve_link', { from: state.path, href: p });
+  const { kind, path } = await invoke('resolve_link', { from: doc.path, href: p });
+  if (doc !== current()) return; // it would open in place of another document
   if (kind === 'markdown') openFile(path, { hash: hash && decodeUri(hash), newTab });
   else if (kind === 'open') invoke('open_path', { path }).catch(failed);
   else if (kind === 'reveal') {
@@ -76,14 +78,16 @@ export async function handleLink(href, { newTab = false } = {}) {
 /** Opens the page of a wiki link, wherever it is in the folder, or creates it. */
 export async function followWiki(href, { newTab = false } = {}) {
   const { page, heading } = splitWiki(decodeUri(href ?? ''));
-  const jump = () => heading && scrollToId(slugify(heading), !page);
-  if (!page) return jump();
-  if (!state.path || !state.root) return;
+  const hash = heading && slugify(heading);
+  if (!page) return hash && scrollToId(hash);
+  const doc = current();
+  if (!doc.path || !state.root) return;
   try {
-    const path = await links.resolveWiki(state.root, state.path, page);
-    if (!path) return createLinked(state.path, page, true);
-    if (path !== state.path) await openFile(path, { newTab });
-    requestAnimationFrame(jump);
+    const path = await links.resolveWiki(state.root, doc.path, page);
+    if (doc !== current()) return;
+    if (!path) await createLinked(doc.path, page, true);
+    else if (path !== doc.path) await openFile(path, { newTab, hash });
+    else if (hash) scrollToId(hash, false);
   } catch (e) {
     toast(t('link.failed', { error: errorText(e) }));
   }

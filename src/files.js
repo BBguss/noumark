@@ -8,9 +8,9 @@ import { adopt, flushSave, openFile, readFile, whileNotSaving } from './document
 import { toast } from './dom.js';
 import { commitBlockEdit } from './editing.js';
 import { MD_RE, basename, dirname } from './paths.js';
-import { isOpen, state } from './state.js';
+import { current, isOpen, state } from './state.js';
 import { t } from './strings.js';
-import { activeTab, tabName, tabOf } from './tabs.js';
+import { hasTab, tabName, tabOf } from './tabs.js';
 
 const MARKDOWN = () => ({ name: t('open.markdown'), extensions: ['md', 'markdown', 'mdown', 'mkd'] });
 
@@ -31,29 +31,29 @@ export async function openFiles(paths, opts = {}) {
   for (const path of paths) await openFile(path, { newTab: paths.length > 1, ...opts });
 }
 
-/** Asks for a file and saves the open document there. Resolves to whether it did. */
-export async function saveAs() {
-  if (!isOpen()) return false;
-  if (state.readOnly === 'undecodable') return toast(t('readonly.undecodable')), false;
-  if (state.blockEdit) commitBlockEdit();
-  const tab = activeTab().id;
-  const { path } = state;
-  const name = path ? basename(path).replace(MD_RE, '') : suggestName(state.source, tabName(state));
+/** Asks for a file and saves the document there. Resolves to whether it did. */
+export async function saveAs(doc = current()) {
+  if (!isOpen(doc)) return false;
+  if (doc.readOnly === 'undecodable') return toast(t('readonly.undecodable')), false;
+  if (doc.blockEdit) commitBlockEdit();
+  const { path } = doc;
+  const name = path ? basename(path).replace(MD_RE, '') : suggestName(doc.source, tabName(doc));
   const target = await askTarget({ dir: path ? dirname(path) : (state.root ?? undefined), name });
-  if (!target || activeTab().id !== tab) return false;
-  if (samePath(target, state.path)) return flushSave();
-  if (tabOf(target)) return toast(t('save.asOpen', { name: basename(target) })), false;
+  if (!target || !hasTab(doc)) return false;
+  if (samePath(target, doc.path)) return flushSave(doc);
+  const taken = () => !!tabOf(target) && (toast(t('save.asOpen', { name: basename(target) })), true);
+  if (taken()) return false;
   let done;
   try {
     // Until then no other tab can be shown, and nothing goes to the old file.
     done = await whileNotSaving(async () => {
-      if (activeTab().id !== tab) return false;
+      if (!hasTab(doc) || taken()) return false;
       const replaced = await readFile(target).catch(() => null);
-      const { source } = state;
-      await writeTo(target, state);
-      const doc = await adopt(target, source);
+      const { source } = doc;
+      await writeTo(target, doc);
+      const file = await adopt(doc, target, source);
       // So that the text that was replaced can still be found.
-      history.save(target, doc.text, replaced?.text ?? null).catch(console.error);
+      history.save(target, file.text, replaced?.text ?? null).catch(console.error);
       return true;
     });
   } catch (e) {

@@ -3,6 +3,10 @@
 // Nobody's work may get lost: every save names the version on disk it is based
 // on (the stamp), and the core doesn't write when the file has changed since.
 // Then both sets of changes are merged, or the user decides.
+//
+// Files and answers can take long, and by then the screen can show something
+// else. So everything here works on the document it was started for, `doc`, and
+// touches the page only while that one is on screen.
 
 import { invoke } from '@tauri-apps/api/core';
 import { errorText, history } from './core/api.js';
@@ -22,13 +26,13 @@ import { showPlace } from './place.js';
 import { paintRecent } from './recent.js';
 import { renderDoc } from './render.js';
 import { refreshSide } from './sidebar.js';
-import { isOpen, newDocument, state } from './state.js';
+import { current, isOpen, newDocument, setCurrent, state } from './state.js';
 import { t } from './strings.js';
-import { activeTab, addTab, isTurn, nextTurn, showTab, tabName, tabOf, track } from './tabs.js';
+import { activeTab, addTab, isTurn, nextTurn, placeOf, renameCount, showTab, tabName, tabOf, track } from './tabs.js';
 import { loadTree, refreshTree, renderTree } from './tree.js';
 import { showWelcome } from './welcome.js';
 
-export const isDirty = () => isOpen() && state.source !== state.lastWritten;
+export const isDirty = (doc = current()) => isOpen(doc) && doc.source !== doc.lastWritten;
 
 export const readFile = (path) => invoke('read_document', { path });
 
@@ -41,26 +45,36 @@ export const readFile = (path) => invoke('read_document', { path });
  * 'superseded', or 'elsewhere' (shown in the tab it was open in).
  */
 export async function openFile(path, opts = {}) {
-  const open = tabOf(path);
-  if (open && open !== activeTab()) {
-    const result = await showTab(open.id, opts);
-    return result === 'opened' ? 'elsewhere' : result;
-  }
-  const beside = isOpen() && !open && (opts.newTab || (!state.path && isDirty()));
   const turn = nextTurn();
-  let doc;
+  const since = renameCount();
+  let beside;
+  let file;
+  let before;
+  const asItWas = () => current() === before.doc && before.doc.path === before.path && before.doc.stamp === before.stamp && placeOf(path, since) === before.to;
   do {
+    const to = placeOf(path, since);
+    const open = tabOf(to);
+    if (open && open !== activeTab()) {
+      const result = await showTab(open.id, opts);
+      return result === 'opened' ? 'elsewhere' : result;
+    }
+    beside = isOpen() && !open && (opts.newTab || (!state.path && isDirty()));
     // Save first: this may be a link to the document that is open already.
     if (beside) await setAside();
     else if (!(await settle())) return 'unsaved';
+    if (!isTurn(turn)) return 'superseded';
+    before = { doc: current(), path: state.path, stamp: state.stamp, to };
     try {
-      doc = await readFile(path);
+      file = await readFile(to);
     } catch (e) {
       toast(t('open.failed', { error: errorText(e) }));
       return 'failed';
     }
     if (!isTurn(turn)) return 'superseded';
-  } while (state.blockEdit || (beside ? needsSaving() : isDirty()));
+    // Not into a tab that shows something else by now, or is still being saved,
+    // and not with a text from before this file was saved.
+  } while (needsSaving() || (!beside && isDirty()) || !asItWas());
+  path = before.to;
 
   if (beside) addTab();
   else if (state.path && opts.push !== false && !samePath(state.path, path)) {
@@ -70,14 +84,15 @@ export async function openFile(path, opts = {}) {
   clearTimeout(state.saveTimer);
   const { back, fwd } = state;
   const mode = state.path ? state.mode : 'read';
-  Object.assign(state, newDocument(), { path, back, fwd, mode }, fromDisk(doc));
+  setCurrent({ ...newDocument(), path, back, fwd, mode, ...fromDisk(file) });
   present(opts);
   return 'opened';
 }
 
-/** Puts the document in `state` on screen, or the start screen if there is none. */
+/** Draws the current document, or the start screen if there is none. */
 export function present({ scroll = 0, hash, place } = {}) {
-  const { path } = state;
+  const doc = current();
+  const { path } = doc;
   closeHistory();
   showMode();
   sourceEl.readOnly = !!state.readOnly;
@@ -95,7 +110,7 @@ export function present({ scroll = 0, hash, place } = {}) {
   else showWelcome();
   if (document.activeElement === document.body) focusDocument();
   requestAnimationFrame(() => {
-    if (state.path !== path) return;
+    if (current() !== doc) return;
     scroller.scrollTop = scroll;
     if (hash) scrollToId(hash, false);
     if (place) showPlace(place, false);
@@ -122,30 +137,30 @@ export function showName() {
 }
 
 /** The document fields that describe the version on disk. */
-export function fromDisk(doc) {
-  const { text, eols } = splitEol(doc.text);
+export function fromDisk(file) {
+  const { text, eols } = splitEol(file.text);
   return {
     source: text,
     lastWritten: text,
     eols,
-    encoding: doc.encoding,
-    stamp: doc.stamp,
-    docRoot: doc.root,
-    readOnly: doc.readOnly,
+    encoding: file.encoding,
+    stamp: file.stamp,
+    docRoot: file.root,
+    readOnly: file.readOnly,
     pendingReload: false,
   };
 }
 
-/** Makes `doc` the known version on disk, and `source` the text to go on with. */
-function takeOver(doc, source) {
-  Object.assign(state, fromDisk(doc), source === undefined ? {} : { source });
-  sourceEl.readOnly = !!doc.readOnly;
+/** Makes `file` the known version on disk, and `source` the text to go on with. */
+function takeOver(doc, file, source) {
+  Object.assign(doc, fromDisk(file), source === undefined ? {} : { source });
+  if (doc === current()) sourceEl.readOnly = !!file.readOnly;
 }
 
-/** The same for a document that is on screen, whose undo steps should survive. */
-function update(doc, source) {
-  const before = state.lastWritten;
-  const { text } = splitEol(doc.text);
+/** The same, but undo steps survive and the page is drawn again. */
+function update(doc, file, source) {
+  const before = doc.lastWritten;
+  const { text } = splitEol(file.text);
   // An undo step is a whole text. Without the other program's changes in it,
   // undoing would silently take those back too.
   const rebase = (steps) => {
@@ -158,24 +173,32 @@ function update(doc, source) {
     return kept;
   };
   if (text !== before) {
-    state.undo = rebase(state.undo);
-    state.redo = rebase(state.redo);
-    if (state.mode === 'edit') state.sessionStart = merge3(before, state.sessionStart, text) ?? text;
-    state.steps = noSteps();
+    doc.undo = rebase(doc.undo);
+    doc.redo = rebase(doc.redo);
+    if (doc.mode === 'edit') doc.sessionStart = merge3(before, doc.sessionStart, text) ?? text;
+    doc.steps = noSteps();
   }
-  takeOver(doc, source);
-  if (state.mode === 'edit') setText(sourceEl, state.source);
-  renderDoc({ flash: true });
+  takeOver(doc, file, source);
+  draw(doc, { flash: true });
+}
+
+/** Shows a text that was replaced, if the document is on screen. */
+function draw(doc, options) {
+  if (doc !== current()) return;
+  if (doc.mode === 'edit') setText(sourceEl, doc.source);
+  renderDoc(options);
 }
 
 // ───────── saving ─────────
 
-export function setSaveState(s) {
-  const el = $('#save-state');
-  el.dataset.state = s;
-  el.textContent = s ? t(`save.${s}`) : '';
-  if (s === 'saved') setTimeout(() => el.dataset.state === 'saved' && setSaveState(''), 1600);
-  track();
+function setSaveState(s, doc = current()) {
+  if (doc === current()) {
+    const el = $('#save-state');
+    el.dataset.state = s;
+    el.textContent = s ? t(`save.${s}`) : '';
+    if (s === 'saved') setTimeout(() => el.dataset.state === 'saved' && setSaveState(''), 1600);
+  }
+  track(doc);
 }
 
 /** The state of a document at rest, for example after switching tabs. */
@@ -187,10 +210,11 @@ export function showSaveState() {
 
 /** Saves a moment after the last change. Text without a file is kept as a draft. */
 export function scheduleSave(immediate = false) {
-  if (!state.path || state.paused) return showSaveState(); // until the user decides
-  clearTimeout(state.saveTimer);
+  const doc = current();
+  if (!doc.path || doc.paused) return showSaveState(); // until the user decides
+  clearTimeout(doc.saveTimer);
   setSaveState('editing');
-  state.saveTimer = setTimeout(save, immediate ? 0 : 600);
+  doc.saveTimer = setTimeout(() => save(doc), immediate ? 0 : 600);
 }
 
 let saving = null;
@@ -213,35 +237,37 @@ function hold(work) {
 }
 
 /** Saves once. Resolves to whether the text is on disk. */
-export async function save() {
-  clearTimeout(state.saveTimer);
+async function save(doc) {
+  clearTimeout(doc.saveTimer);
   while (saving) await saving;
-  if (!isDirty()) {
-    if (state.path && !state.readOnly) setSaveState('saved');
+  if (!isDirty(doc)) {
+    if (doc.path && !doc.readOnly) setSaveState('saved', doc);
     return true;
   }
-  return hold(write());
+  if (doc.paused) return false; // the save before this one asked already
+  return hold(write(doc));
 }
 
 /** Saves until nothing is left to save, asking again about anything undecided. */
-export async function flushSave() {
-  state.paused = false;
+export async function flushSave(doc = current()) {
+  doc.paused = false;
   do {
-    if (!(await save())) return false;
-  } while (isDirty());
+    if (!(await save(doc))) return false;
+  } while (isDirty(doc));
   return true;
 }
 
 /** What Ctrl+S does: also finishes the block being edited, and asks for a file if there is none. */
 export function saveNow() {
   if (state.blockEdit) commitBlockEdit();
-  if (state.path) return flushSave().then(keepSaved);
+  const doc = current();
+  if (doc.path) return flushSave(doc).then((saved) => keepSaved(doc, saved));
   return isOpen() && saveAs();
 }
 
 /** After Ctrl+S: a version of its own, not one that is joined with the next automatic saves. */
-function keepSaved(saved) {
-  if (saved && state.path && !state.readOnly) history.save(state.path, state.source, null, true).catch(console.error);
+function keepSaved(doc, saved) {
+  if (saved && !doc.readOnly) history.save(doc.path, doc.source, null, true).catch(console.error);
   return saved;
 }
 
@@ -262,215 +288,222 @@ export const needsSaving = () => !!saving || !!state.blockEdit || (!!state.path 
  */
 export async function setAside() {
   if (state.blockEdit) commitBlockEdit();
+  const doc = current();
   while (saving) await saving;
-  if (state.path && isDirty() && !state.paused) await save();
+  if (doc.path && isDirty(doc) && !doc.paused) await save(doc);
 }
 
 /** Finishes open edits. Resolves to whether the document can be left without losing any. */
-export async function settle() {
-  if (state.blockEdit) commitBlockEdit();
+export async function settle(doc = current()) {
+  if (doc.blockEdit) commitBlockEdit();
   while (saving) await saving;
-  if (!isDirty()) return true;
-  if (!state.path) return settleNew();
-  if (await flushSave()) return true;
-  if (!state.saveError) return false; // the user wants to decide later
-  const choice = await ask({
-    title: t('leave.title'),
-    text: t('save.failed', { error: state.saveError }),
-    buttons: [['retry', t('leave.retry')], ['discard', t('ask.discard')]],
-  });
-  if (choice === 'retry') return settle();
-  return choice === 'discard' && discard();
+  if (!isDirty(doc)) return true;
+  if (doc.path && (await flushSave(doc))) return true;
+  if (doc.path && !doc.saveError) return false; // the user wants to decide later
+  // One question, also when the tab is closed twice.
+  if (!leaving.has(doc)) leaving.set(doc, (doc.path ? leaveUnsaved(doc) : leaveNew(doc)).finally(() => leaving.delete(doc)));
+  return leaving.get(doc);
 }
 
-async function settleNew() {
+const leaving = new Map(); // document -> promise of what settle() resolves to
+
+async function leaveUnsaved(doc) {
   const choice = await ask({
-    title: t('close.title', { name: tabName(state) }),
+    title: t('leave.title'),
+    text: t('save.failed', { error: doc.saveError }),
+    buttons: [['retry', t('leave.retry')], ['discard', t('ask.discard')]],
+  });
+  if (choice === 'retry') return (await flushSave(doc)) || (!!doc.saveError && leaveUnsaved(doc));
+  return choice === 'discard' && discard(doc);
+}
+
+async function leaveNew(doc) {
+  const choice = await ask({
+    title: t('close.title', { name: tabName(doc) }),
     text: t('close.text'),
     buttons: [['save', t('close.save')], ['discard', t('close.discard')]],
     later: t('ask.cancel'),
   });
-  if (choice === 'save') return (await saveAs()) && settle(); // typing went on meanwhile
-  return choice === 'discard' && discard();
+  if (choice === 'save') return (await saveAs(doc)) && flushSave(doc); // typing went on meanwhile
+  return choice === 'discard' && discard(doc);
 }
 
-function discard() {
-  clearTimeout(state.saveTimer);
-  state.saveError = null;
-  state.source = state.lastWritten;
-  state.paused = false;
-  if (state.mode === 'edit') setText(sourceEl, state.source);
-  renderDoc();
-  setSaveState('');
+function discard(doc) {
+  clearTimeout(doc.saveTimer);
+  Object.assign(doc, { source: doc.lastWritten, saveError: null, paused: false });
+  draw(doc);
+  setSaveState('', doc);
   return true;
 }
 
 /** Stops autosave until the next Ctrl+S; the text stays in memory. */
-function pause() {
-  state.paused = true;
-  setSaveState('paused');
+function pause(doc) {
+  doc.paused = true;
+  setSaveState('paused', doc);
   return false;
 }
 
-async function write() {
-  const { path, source, encoding, stamp } = state;
-  const { raw, eols } = joinEol(source, state.lastWritten, state.eols);
+async function write(doc) {
+  const { path, source, lastWritten, encoding, stamp } = doc;
+  const { raw, eols } = joinEol(source, lastWritten, doc.eols);
   let result;
   try {
     result = await invoke('save_document', { path, text: raw, encoding, base: stamp });
   } catch (e) {
-    return failed(e);
+    return failed(doc, e);
   }
-  state.saveError = null;
-  if (result.status !== 'saved' && state.blockEdit) {
+  doc.saveError = null;
+  if (result.status !== 'saved' && doc.blockEdit) {
     // Another version would move the lines of that block, and a question would
     // interrupt the typing. The next save comes when the block is closed.
-    setSaveState('editing');
+    setSaveState('editing', doc);
     return false;
   }
-  if (result.status === 'saved') history.save(path, source, state.lastWritten).catch(console.error);
-  if (result.status === 'conflict') return resolveConflict(result.disk);
-  if (result.status === 'missing') return resolveMissing();
-  if (result.status === 'unencodable') return resolveCharacter(result.character);
-  state.lastWritten = source;
-  state.eols = eols;
-  state.stamp = result.stamp;
-  setSaveState(isDirty() ? 'editing' : 'saved');
+  if (result.status === 'saved') history.save(path, source, lastWritten).catch(console.error);
+  if (result.status === 'conflict') return resolveConflict(doc, result.disk);
+  if (result.status === 'missing') return resolveMissing(doc);
+  if (result.status === 'unencodable') return resolveCharacter(doc, result.character);
+  Object.assign(doc, { lastWritten: source, eols, stamp: result.stamp });
+  setSaveState(isDirty(doc) ? 'editing' : 'saved', doc);
   refreshSide(1500);
   return true;
 }
 
-function failed(error) {
-  if (!state.saveError) toast(t('save.failed', { error: errorText(error) }));
-  state.saveError = errorText(error);
-  setSaveState('error');
+function failed(doc, error) {
+  if (!doc.saveError) toast(t('save.failed', { error: errorText(error) }));
+  doc.saveError = errorText(error);
+  setSaveState('error', doc);
   // Often a virus scanner or a sync tool that holds the file for a moment.
-  clearTimeout(state.saveTimer);
-  state.saveTimer = setTimeout(save, 5000);
+  clearTimeout(doc.saveTimer);
+  if (doc === current()) doc.saveTimer = setTimeout(() => save(doc), 5000);
   return false;
 }
 
 /**
- * Goes on with `path` as the file of this tab, after `written`, the text of the
- * document at that time, was saved there. Call it inside whileNotSaving().
+ * Goes on with `path` as the file of the document, after `written`, its text at
+ * that time, was saved there. Call it inside whileNotSaving().
  */
-export async function adopt(path, written) {
-  const doc = await readFile(path);
-  const { text } = splitEol(doc.text);
-  if (state.blockEdit) commitBlockEdit();
-  clearTimeout(state.saveTimer);
+export async function adopt(doc, path, written) {
+  const file = await readFile(path);
+  const { text } = splitEol(file.text);
+  if (doc.blockEdit) commitBlockEdit();
+  clearTimeout(doc.saveTimer);
   // What was typed in the meantime is in no file yet. The one just written can
   // have other links, which only matter for lines that were not changed since.
-  const source = state.source === written ? text : (merge3(written, state.source, text) ?? state.source);
-  Object.assign(state, { path, untitled: null, saveError: null, paused: false });
-  takeOver(doc, source);
-  if (state.mode === 'edit') {
-    setText(sourceEl, source);
-    state.caret = [sourceEl.selectionStart, sourceEl.selectionEnd, sourceEl.scrollTop];
-  }
-  present({ scroll: scroller.scrollTop });
+  const source = doc.source === written ? text : (merge3(written, doc.source, text) ?? doc.source);
+  Object.assign(doc, { path, untitled: null, saveError: null, paused: false });
+  takeOver(doc, file, source);
+  if (doc === current()) {
+    if (doc.mode === 'edit') {
+      setText(sourceEl, source);
+      doc.caret = [sourceEl.selectionStart, sourceEl.selectionEnd, sourceEl.scrollTop];
+    }
+    present({ scroll: scroller.scrollTop });
+  } else track(doc);
   refreshTree({ force: true });
-  return doc;
+  return file;
 }
 
-async function resolveConflict(disk) {
+async function resolveConflict(doc, disk) {
   const theirs = splitEol(disk.text).text;
-  const merged = disk.readOnly ? null : merge3(state.lastWritten, state.source, theirs);
+  const merged = disk.readOnly ? null : merge3(doc.lastWritten, doc.source, theirs);
   if (merged !== null) {
-    update(disk, merged);
+    update(doc, disk, merged);
     toast(t('disk.merged'));
-    return isDirty() ? write() : (setSaveState('saved'), true);
+    return isDirty(doc) ? write(doc) : (setSaveState('saved', doc), true);
   }
 
   const { askConflict } = await import('./conflict.js');
   // Both texts, so that the question can say what will still be there later.
-  const stored = state.source;
-  const kept = await keepVersion(state.path, stored, theirs);
-  const name = basename(state.path);
-  const choice = await askConflict({ name, copy: name.replace(/(\.[^.]*)?$/, (ext) => ` (${t('conflict.copyLabel')})${ext}`), mine: state.source, disk: theirs, kept });
+  const stored = doc.source;
+  const kept = await keepVersion(doc.path, stored, theirs);
+  const name = basename(doc.path);
+  const choice = await askConflict({ name, copy: name.replace(/(\.[^.]*)?$/, (ext) => ` (${t('conflict.copyLabel')})${ext}`), mine: doc.source, disk: theirs, kept });
   if (choice === 'mine') {
-    takeOver({ ...disk, readOnly: null }, state.source);
-    return write();
+    takeOver(doc, { ...disk, readOnly: null }, doc.source);
+    return write(doc);
   }
   if (choice === 'copy') {
     try {
-      const { raw } = joinEol(state.source, state.lastWritten, state.eols);
-      const copy = await invoke('save_copy', { path: state.path, text: raw, encoding: state.encoding, label: t('conflict.copyLabel') });
+      const { raw } = joinEol(doc.source, doc.lastWritten, doc.eols);
+      const copy = await invoke('save_copy', { path: doc.path, text: raw, encoding: doc.encoding, label: t('conflict.copyLabel') });
       toast(t('conflict.copied', { name: basename(copy) }));
       refreshTree({ force: true });
     } catch (e) {
-      return failed(e);
+      return failed(doc, e);
     }
   }
-  if (choice === null) return pause();
-  const mine = state.source;
-  if (choice === 'disk' && mine !== stored) keepVersion(state.path, mine);
-  update(disk);
+  if (choice === null) return pause(doc);
+  const mine = doc.source;
+  if (choice === 'disk' && mine !== stored) keepVersion(doc.path, mine);
+  update(doc, disk);
   // Ctrl+Z brings it back.
-  state.undo.push(mine);
-  if (state.mode === 'edit') state.steps = addStep(noSteps(), mine, state.source);
-  setSaveState(disk.readOnly ? 'readonly' : '');
+  doc.undo.push(mine);
+  if (doc.mode === 'edit') doc.steps = addStep(noSteps(), mine, doc.source);
+  setSaveState(disk.readOnly ? 'readonly' : '', doc);
   return true;
 }
 
-async function resolveMissing() {
+async function resolveMissing(doc) {
   const choice = await ask({
-    title: t('missing.title', { name: basename(state.path) }),
+    title: t('missing.title', { name: basename(doc.path) }),
     text: t('missing.text'),
     buttons: [['again', t('missing.again')], ['discard', t('ask.discard')]],
   });
-  if (choice === 'discard') return discard();
-  if (choice === null) return pause();
-  state.stamp = null;
-  return write();
+  if (choice === 'discard') return discard(doc);
+  if (choice === null) return pause(doc);
+  doc.stamp = null;
+  return write(doc);
 }
 
-async function resolveCharacter(character) {
+async function resolveCharacter(doc, character) {
   const choice = await ask({
     title: t('encoding.title', { character }),
-    text: t('encoding.text', { encoding: state.encoding }),
+    text: t('encoding.text', { encoding: doc.encoding }),
     buttons: [['convert', t('encoding.convert')], ['discard', t('ask.discard')]],
   });
-  if (choice === 'discard') return discard();
-  if (choice === null) return pause();
-  state.encoding = 'utf-8';
-  return write();
+  if (choice === 'discard') return discard(doc);
+  if (choice === null) return pause(doc);
+  doc.encoding = 'utf-8';
+  return write(doc);
 }
 
 // ───────── changes on disk ─────────
 
 /** Shows the version on disk. Unsaved text is never dropped; its save merges both. */
 export async function reloadFromDisk({ force = false } = {}) {
-  const { path } = state;
-  if (!path) return;
-  if (state.blockEdit) {
-    state.pendingReload = true;
+  const doc = current();
+  if (!doc.path) return;
+  if (doc.blockEdit) {
+    doc.pendingReload = true;
     return;
   }
-  if (isDirty()) return force ? flushSave() : undefined;
-  let doc;
+  if (isDirty(doc)) return force ? flushSave(doc) : undefined;
+  let file;
+  let path;
   let stamp;
   do {
     while (saving) await saving;
-    stamp = state.stamp;
+    ({ path, stamp } = doc);
     try {
-      doc = await invoke('read_document', { path });
+      file = await readFile(path);
     } catch {
       return;
     }
-    // Read again if the app itself saved in the meantime.
-  } while (saving || state.stamp !== stamp);
-  if (state.path !== path || isDirty()) return;
-  if (state.blockEdit) {
-    state.pendingReload = true;
+    // Read again if the app itself saved or moved the file in the meantime.
+  } while (saving || doc.stamp !== stamp || doc.path !== path);
+  // When its tab is shown again, the file is looked at again.
+  if (doc !== current() || isDirty(doc)) return;
+  if (doc.blockEdit) {
+    doc.pendingReload = true;
     return;
   }
-  state.pendingReload = false;
-  if (doc.stamp === state.stamp && doc.readOnly === state.readOnly) return;
-  if (splitEol(doc.text).text === state.source) takeOver(doc);
+  doc.pendingReload = false;
+  if (file.stamp === doc.stamp && file.readOnly === doc.readOnly) return;
+  if (splitEol(file.text).text === doc.source) takeOver(doc, file);
   else {
-    update(doc);
+    update(doc, file);
     toast(t('disk.updated'));
   }
-  setSaveState(doc.readOnly ? 'readonly' : '');
+  setSaveState(file.readOnly ? 'readonly' : '');
 }
