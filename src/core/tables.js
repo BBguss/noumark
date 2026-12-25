@@ -188,7 +188,7 @@ export function parseDelimited(text, sep) {
 /**
  * Rows from the clipboard when the text is clearly a table: at least two rows
  * with the same number of columns, two or more. Otherwise null, so ordinary
- * sentences with commas are pasted as they are.
+ * sentences with commas and lines of code are pasted as they are.
  */
 export function readRows(text) {
   if (text.length > 2_000_000) return null;
@@ -199,7 +199,9 @@ export function readRows(text) {
     if (rows.length < 2 || cols < 2 || rows.some((r) => r.length !== cols)) continue;
     // "Dear Ann, hello" and "Bye, Bob" also have one comma per line.
     const prose = sep === ',' && rows.some((r) => r.slice(1).some((c) => /^ \S/.test(c)));
-    if (!prose) return rows;
+    // "let a = 1;" and "Dear Sir," only end with one.
+    const endings = sep !== '\t' && rows.every((r) => !r.at(-1).trim());
+    if (!prose && !endings) return rows;
   }
   return null;
 }

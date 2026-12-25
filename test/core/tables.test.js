@@ -81,7 +81,7 @@ test('pasted CSV and TSV become a table, sentences do not', () => {
   expect(T.readRows('a\tb\r\n1\t2\r\n')).toEqual([['a', 'b'], ['1', '2']]);
   expect(T.readRows('name,note\nx,"one, ""two""\nlines"')).toEqual([['name', 'note'], ['x', 'one, "two"\nlines']]);
   expect(T.readRows('a;b\n1,5;2')).toEqual([['a', 'b'], ['1,5', '2']]);
-  for (const text of ['one line, only', 'Dear Ann, hello\nBye, Bob', 'a,b\nc', 'plain\ntext']) expect(T.readRows(text)).toBe(null);
+  for (const text of ['one line, only', 'Dear Ann, hello\nBye, Bob', 'a,b\nc', 'plain\ntext', 'let a = 1;\nlet b = 2;', 'Dear Sir,\nThank you,', '"a",\n"b",\n"c",', 'f(a, b,\nc, d,']) expect(T.readRows(text)).toBe(null);
   expect(T.rowsToTable([['Item', 'Price'], ['a|b', '10'], ['two\nlines']])).toEqual([
     '| Item         | Price |',
     '| ------------ | ----: |',
