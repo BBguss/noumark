@@ -15,7 +15,7 @@ import { onScroll } from './outline.js';
 import { palette, openPalette, closePalette, updatePalette, drawPalette, runPaletteItem } from './palette.js';
 import { MD_RE } from './paths.js';
 import { prefs } from './prefs.js';
-import { renderDoc, fitWide } from './render.js';
+import { renderDoc, fitWide, previewDelay } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
 import { state } from './state.js';
 import { t } from './strings.js';
@@ -72,12 +72,11 @@ docEl.addEventListener('dblclick', (e) => {
   if (state.mode !== 'read' || !state.path) return;
   if (e.target.closest('a, input, button, .block-editor')) return;
   // Double-clicking a word selects it and shows the formatting toolbar; blocks
-  // without editable text (code, diagrams, math, images) open their Markdown.
-  const special = e.target.closest('.code-block, .mermaid, .katex, .frontmatter, pre, img, hr');
-  if (!special && window.getSelection()?.toString().trim()) return;
-  let el = e.target.closest('[data-src]');
-  while (el && el.parentElement !== docEl) el = el.parentElement.closest('[data-src]');
+  // without editable text (code, diagrams, math, images, HTML) open their Markdown.
+  const el = e.target.closest('[data-src]');
   if (!el) return;
+  const special = !el.dataset.ln || e.target.closest('.code-block, .mermaid, .katex, pre, img');
+  if (!special && window.getSelection()?.toString().trim()) return;
   e.preventDefault();
   window.getSelection()?.removeAllRanges();
   startBlockEdit(el);
@@ -88,7 +87,7 @@ sourceEl.addEventListener('input', () => {
   state.source = sourceEl.value;
   scheduleSave();
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(() => renderDoc(), 140);
+  previewTimer = setTimeout(() => renderDoc(), previewDelay());
 });
 
 sourceEl.addEventListener('keydown', (e) => {

@@ -68,6 +68,8 @@ Plain ES modules bundled by Vite, with no UI framework, to keep startup fast and
 
 Mermaid is imported lazily, only when a document contains a diagram.
 
+`render.js` then compares the new blocks with those on the page and replaces only the ones that look different; for the rest it updates the line numbers. Drawn diagrams, highlighted code and formulas are remembered, and the pause before the preview follows typing grows with the time a render takes.
+
 ### Modules: UI and state
 
 `main.js` only wires events to modules and starts the app. Each concern has its own file:

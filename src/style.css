@@ -291,9 +291,9 @@ kbd {
 .editing .markdown { padding: 36px 36px 40vh; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
-.markdown > [data-src] { border-radius: 8px; transition: box-shadow 0.2s, background 0.6s; }
-#app:not(.editing) .markdown > [data-src]:hover { box-shadow: -14px 0 0 -11px var(--accent-soft); }
-.markdown > .flash { animation: flash 1.6s var(--ease); }
+.markdown [data-src] { border-radius: 8px; transition: box-shadow 0.2s, background 0.6s; }
+#app:not(.editing) .markdown [data-src]:hover { box-shadow: -14px 0 0 -11px var(--accent-soft); }
+.markdown .flash { animation: flash 1.6s var(--ease); }
 @keyframes flash { 0%, 30% { background: var(--flash); box-shadow: 0 0 0 8px var(--flash); } 100% { background: transparent; box-shadow: 0 0 0 8px transparent; } }
 
 .markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 {
@@ -381,6 +381,7 @@ kbd {
 .code-copy:hover { background: var(--hover); color: var(--text); }
 .code-copy.done { color: #2fa36b; opacity: 1; }
 .markdown pre { margin: 0; padding: 14px 16px; overflow-x: auto; line-height: 1.6; }
+.markdown .plain { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown pre code { padding: 0; border: 0; background: none; font-size: 0.84em; }
 .markdown > pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 1.1em; }
 
