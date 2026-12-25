@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
+
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -405,6 +407,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .manage(commands::Features::new(&identifier))
         .manage(AppState {
             pending: Mutex::new((false, initial.into_iter().collect())),
             background: Mutex::new(background),
@@ -447,7 +450,30 @@ fn main() {
             list_markdown,
             resolve_link,
             open_external,
-            reveal
+            reveal,
+            commands::draft_save,
+            commands::draft_list,
+            commands::draft_load,
+            commands::draft_discard,
+            commands::history_save,
+            commands::history_list,
+            commands::history_read,
+            commands::history_forget,
+            commands::search_folder,
+            commands::check_folder,
+            commands::cancel_job,
+            commands::check_document,
+            commands::backlinks,
+            commands::resolve_wiki,
+            commands::create_file,
+            commands::rename_preview,
+            commands::rename_file,
+            commands::trash_file,
+            commands::rebase_links,
+            commands::save_image,
+            commands::add_image,
+            commands::image_data,
+            commands::save_png
         ])
         .run(context)
         .expect("error while running Noumark");

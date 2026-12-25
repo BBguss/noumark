@@ -1,0 +1,380 @@
+//! Commands for the features whose logic lives in the `noumark-core` crate.
+//! They only move data between the page and that crate; anything worth testing
+//! belongs there, where tests run without a window.
+//!
+//! All of them run on a blocking worker thread, so a slow disk or a large
+//! folder never holds up the window or other commands.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+
+use noumark_core::check::{self, Checker, FileReport, Report};
+use noumark_core::drafts::{Draft, DraftInfo, Drafts};
+use noumark_core::files::{self, Renamed};
+use noumark_core::history::{self, History, Policy, Version};
+use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
+use noumark_core::jobs::Jobs;
+use noumark_core::links::percent_decode;
+use noumark_core::search::{self, FileMatches, Query};
+use noumark_core::{assets, error, fsutil};
+use serde::Serialize;
+use tauri::ipc::{Channel, InvokeBody, Request};
+use tauri::{AppHandle, Manager};
+
+type Res<T> = Result<T, String>;
+
+pub struct Features {
+    jobs: Jobs,
+    index: Mutex<LinkIndex>,
+    history: History,
+    drafts: Drafts,
+    clean_history: Once,
+}
+
+impl Features {
+    /// Drafts and versions stay on this computer: the local app data folder
+    /// is not copied to other computers of the same account.
+    pub fn new(identifier: &str) -> Self {
+        let dir = std::env::var_os("LOCALAPPDATA")
+            .map_or_else(std::env::temp_dir, PathBuf::from)
+            .join(identifier);
+        Self {
+            jobs: Jobs::default(),
+            index: Mutex::default(),
+            history: History::new(&dir, Policy::default()),
+            drafts: Drafts::new(&dir),
+            clean_history: Once::new(),
+        }
+    }
+
+    /// The link index, brought up to date with the folder.
+    fn index(&self, root: &str) -> MutexGuard<'_, LinkIndex> {
+        let mut index = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        index.refresh(Path::new(root), &AtomicBool::new(false));
+        index
+    }
+}
+
+async fn run<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&Features) -> Res<T> + Send + 'static,
+) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(move || work(&app.state::<Features>()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn text(p: PathBuf) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+// ───────── drafts ─────────
+
+#[tauri::command]
+pub async fn draft_save(app: AppHandle, draft: Draft) -> Res<()> {
+    run(app, move |f| f.drafts.save(&draft)).await
+}
+
+#[tauri::command]
+pub async fn draft_list(app: AppHandle) -> Res<Vec<DraftInfo>> {
+    run(app, |f| Ok(f.drafts.list())).await
+}
+
+#[tauri::command]
+pub async fn draft_load(app: AppHandle, id: String) -> Res<Draft> {
+    run(app, move |f| f.drafts.load(&id)).await
+}
+
+#[tauri::command]
+pub async fn draft_discard(app: AppHandle, id: String) -> Res<()> {
+    run(app, move |f| f.drafts.discard(&id)).await
+}
+
+// ───────── version history ─────────
+
+/// `before` is what the file held before this save.
+#[tauri::command]
+pub async fn history_save(
+    app: AppHandle,
+    path: String,
+    content: String,
+    before: Option<String>,
+    manual: bool,
+) -> Res<bool> {
+    run(app, move |f| {
+        let now = fsutil::now_ms();
+        f.clean_history.call_once(|| f.history.clean(now));
+        let kind = if manual {
+            history::Kind::Manual
+        } else {
+            history::Kind::Auto
+        };
+        f.history
+            .save(Path::new(&path), &content, before.as_deref(), kind, now)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn history_list(app: AppHandle, path: String) -> Res<Vec<Version>> {
+    run(app, move |f| Ok(f.history.list(Path::new(&path)))).await
+}
+
+#[tauri::command]
+pub async fn history_read(app: AppHandle, path: String, id: String) -> Res<String> {
+    run(app, move |f| f.history.read(Path::new(&path), &id)).await
+}
+
+/// Deletes all stored versions of a document.
+#[tauri::command]
+pub async fn history_forget(app: AppHandle, path: String) -> Res<()> {
+    run(app, move |f| {
+        f.history.forget(Path::new(&path));
+        Ok(())
+    })
+    .await
+}
+
+// ───────── folder-wide work ─────────
+
+/// Sends each file with matches to `on_file` as soon as it is searched.
+/// Starting a search with the same `job` cancels the previous one.
+#[tauri::command]
+pub async fn search_folder(
+    app: AppHandle,
+    job: String,
+    root: String,
+    query: Query,
+    on_file: Channel<FileMatches>,
+) -> Res<search::Summary> {
+    run(app, move |f| {
+        let job = f.jobs.start(&job);
+        search::search(
+            Path::new(&root),
+            &query,
+            &search::Limits::default(),
+            job.flag(),
+            &mut |m| {
+                let _ = on_file.send(m);
+            },
+        )
+    })
+    .await
+}
+
+/// Sends each file with broken links or images to `on_file`.
+#[tauri::command]
+pub async fn check_folder(
+    app: AppHandle,
+    job: String,
+    root: String,
+    on_file: Channel<FileReport>,
+) -> Res<check::Summary> {
+    run(app, move |f| {
+        let job = f.jobs.start(&job);
+        Ok(check::check_folder(
+            Path::new(&root),
+            job.flag(),
+            &mut |r| {
+                let _ = on_file.send(r);
+            },
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cancel_job(app: AppHandle, job: String) -> Res<bool> {
+    run(app, move |f| Ok(f.jobs.cancel(&job))).await
+}
+
+/// Checks the text as it is in the editor, which may be newer than the file.
+#[tauri::command]
+pub async fn check_document(
+    app: AppHandle,
+    root: String,
+    path: String,
+    source: String,
+) -> Res<Report> {
+    run(app, move |f| {
+        let index = f.index(&root);
+        Ok(Checker::new(Path::new(&root), index.pages()).check(Path::new(&path), &source))
+    })
+    .await
+}
+
+// ───────── wiki links and backlinks ─────────
+
+#[tauri::command]
+pub async fn backlinks(app: AppHandle, root: String, path: String) -> Res<Vec<Backlink>> {
+    run(app, move |f| Ok(f.index(&root).backlinks(Path::new(&path)))).await
+}
+
+/// The file a `[[page]]` in `from` leads to.
+#[tauri::command]
+pub async fn resolve_wiki(
+    app: AppHandle,
+    root: String,
+    from: String,
+    page: String,
+) -> Res<Option<String>> {
+    run(app, move |f| {
+        let (name, _) = index::split_wiki(&page);
+        let index = f.index(&root);
+        Ok(index
+            .pages()
+            .find(Path::new(&from), name)
+            .map(|p| text(p.to_path_buf())))
+    })
+    .await
+}
+
+// ───────── file actions ─────────
+
+/// Creates a document without ever replacing a file. Returns its path.
+#[tauri::command]
+pub async fn create_file(
+    app: AppHandle,
+    dir: String,
+    name: String,
+    content: String,
+) -> Res<String> {
+    run(app, move |_| {
+        files::create(Path::new(&dir), &name, &content).map(text)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct RenamePreview {
+    path: String,
+    links: Vec<FileCount>,
+}
+
+/// What a rename would do: the new path and the files that link to the old
+/// one, so the user can be asked whether to update them.
+#[tauri::command]
+pub async fn rename_preview(
+    app: AppHandle,
+    root: String,
+    path: String,
+    name: String,
+) -> Res<RenamePreview> {
+    run(app, move |f| {
+        let path = Path::new(&path);
+        Ok(RenamePreview {
+            path: text(files::rename_target(path, &name)?),
+            links: f.index(&root).linking_files(path),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_file(
+    app: AppHandle,
+    root: String,
+    path: String,
+    name: String,
+    update_links: bool,
+) -> Res<Renamed> {
+    run(app, move |f| {
+        files::rename_document(
+            &f.index(&root),
+            &f.history,
+            Path::new(&path),
+            &name,
+            update_links,
+            fsutil::now_ms(),
+        )
+    })
+    .await
+}
+
+/// Moves a file to the Recycle Bin. False means the user decided to keep it.
+#[tauri::command]
+pub async fn trash_file(app: AppHandle, path: String) -> Res<bool> {
+    run(app, move |_| files::trash(Path::new(&path))).await
+}
+
+#[derive(Serialize)]
+pub struct Rebased {
+    source: String,
+    links: usize,
+}
+
+/// Adjusts relative links in a document that is saved under another path.
+#[tauri::command]
+pub async fn rebase_links(
+    app: AppHandle,
+    source: String,
+    from: String,
+    to: String,
+) -> Res<Rebased> {
+    run(app, move |_| {
+        let (source, links) = index::rebase(&source, Path::new(&from), Path::new(&to));
+        Ok(Rebased { source, links })
+    })
+    .await
+}
+
+// ───────── images and binary files ─────────
+
+/// Binary data travels as the raw request body, with percent-encoded text in
+/// headers, because a JSON array of numbers is several times larger.
+fn raw(request: &Request<'_>, headers: [&str; 2]) -> Res<(Vec<u8>, [String; 2])> {
+    let bytes = match request.body() {
+        InvokeBody::Raw(b) => b.clone(),
+        // Used when the custom protocol for commands is not available.
+        InvokeBody::Json(v) => serde_json::from_value(v.clone()).map_err(|e| e.to_string())?,
+    };
+    let header = |name: &str| {
+        let value = request.headers().get(name).and_then(|v| v.to_str().ok());
+        percent_decode(value.unwrap_or_default())
+    };
+    Ok((bytes, headers.map(header)))
+}
+
+/// Body: the image. Headers: `x-document` (path) and `x-name` (file name).
+#[tauri::command]
+pub async fn save_image(app: AppHandle, request: Request<'_>) -> Res<assets::Saved> {
+    let (bytes, [document, name]) = raw(&request, ["x-document", "x-name"])?;
+    run(app, move |_| {
+        assets::save_image(Path::new(&document), &name, &bytes)
+    })
+    .await
+}
+
+/// Links an image file that was dropped or picked, copying it when needed.
+#[tauri::command]
+pub async fn add_image(app: AppHandle, document: String, source: String) -> Res<assets::Saved> {
+    run(app, move |_| {
+        assets::add_image(Path::new(&document), Path::new(&source))
+    })
+    .await
+}
+
+/// An image file as a `data:` address, for the standalone HTML export.
+#[tauri::command]
+pub async fn image_data(app: AppHandle, path: String) -> Res<String> {
+    run(app, move |_| assets::data_uri(Path::new(&path))).await
+}
+
+/// Writes an exported PNG to the path chosen in the save dialog.
+/// Body: the image. Header: `x-path`.
+#[tauri::command]
+pub async fn save_png(app: AppHandle, request: Request<'_>) -> Res<()> {
+    let (bytes, [path, _]) = raw(&request, ["x-path", ""])?;
+    run(app, move |_| {
+        let path = PathBuf::from(path);
+        let is_png = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+        if !is_png || !path.is_absolute() || assets::image_type(&bytes) != Some("png") {
+            return Err(error::INVALID.into());
+        }
+        fsutil::write_atomic(&path, &bytes).map_err(|e| error::from_io(&e))
+    })
+    .await
+}
