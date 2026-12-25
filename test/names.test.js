@@ -32,6 +32,21 @@ test('links inside the document still find their target', async () => {
   expect(reached).toHaveLength(4);
 });
 
+test('anchors made for other tools still work, and a wrong one says so', async () => {
+  const app = await boot('[a](#install-run) [b](#Install--Run) [c](#nowhere) [top](#top)\n\n## Install & run\n');
+  const reached = [];
+  app.$('#scroller').scrollTo = (o) => reached.push(o);
+  const [a, b, c, top] = app.$('#doc p').querySelectorAll('a');
+  a.click();
+  b.click();
+  expect(reached).toHaveLength(2);
+  c.click();
+  expect(reached).toHaveLength(2);
+  expect(app.$('body > #toast').textContent).toContain('nowhere');
+  top.click();
+  expect(reached.at(-1).top).toBe(0);
+});
+
 test('a document cannot imitate the start screen or a settings card', async () => {
   const app = await boot('<p><b data-act="default">x</b> <b class="recent-item" data-path="C:\\evil.md">y</b></p>\n\n<div class="settings-card">z</div>\n\n<b class="code-copy">c</b>\n');
   for (const b of app.$('#doc').querySelectorAll('b')) b.click();

@@ -28,6 +28,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Saving keeps the file's encoding (UTF-8 with or without BOM, UTF-16, Windows-1252), every line ending, and its attributes. A crash during a save no longer leaves half a file. Files that aren't text, or are damaged, open read-only.
 - Closing the window with `Alt+F4` or from the taskbar saves your last changes first, like the close button. If they can't be saved, the window stays open and asks.
 - Headings with names such as "Settings", "TOC" or "Toast" no longer break the panels of the app.
+- Links to headings work the way they do on GitHub, also for headings with `_`, `&` or emoji, and a link to a heading that doesn't exist says so.
+- Links and images that start with `/` are looked up from the repository root, and `<picture>`/`srcset` images are shown, following the light or dark theme.
+- File names in a text, such as `README.md` or `setup.py`, are no longer turned into links to web sites. `https://…`, `www.…` and mail addresses still are.
+- Ticking a task in the preview while the source editor is open no longer gets lost or undoes what you typed, and undo in reading mode treats an editor session as one step instead of skipping over it.
 - `Ctrl+S` also saves the block you are editing.
 - The file sidebar no longer keeps scanning very large folders, and it notices files that were added, renamed or deleted (when you return to the window, or with `F5`).
 - The window can be dragged, and maximized with a double-click, by any empty part of the title bar, not only by its middle.

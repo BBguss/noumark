@@ -114,6 +114,7 @@ Links behave like a browser:
 | `[Setup](./setup.md)` | Opens `setup.md` in the same window |
 | `[Install](./setup.md#install)` | Opens it and scrolls to the *Install* heading |
 | `[Top](#introduction)` | Scrolls within the current document |
+| `[License](/LICENSE.md)` | A leading `/` starts at the repository root, like on GitHub |
 | `[Setup](./setup)` (no extension) | Opens `setup.md` if it exists |
 | `https://…`, `mailto:` | Opens in your default browser or mail app |
 | `./diagram.pdf`, other documents, images, audio, video and folders | Opens with the default app |
