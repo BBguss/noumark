@@ -310,9 +310,10 @@ let arriving = null; // { id, turn } of the last tab that openTabs() went to
 export async function openTabs(paths) {
   const last = paths.at(-1);
   // Files from Explorer come one by one, and this may overtake the one before.
-  const before = (arriving && isTurn(arriving.turn) && D.docById(docs, arriving.id)) || activeTab();
-  addQuietly(paths.map(fileTab), docs.docs.indexOf(before) + 1);
-  for (const path of [before.path, ...paths.slice(0, -1)]) if (path) touchRecent(path);
+  const onItsWay = arriving && arriving.id !== docs.active && isTurn(arriving.turn) && D.docById(docs, arriving.id);
+  addQuietly(paths.map(fileTab), docs.docs.indexOf(onItsWay || activeTab()) + 1);
+  // The last one gets into the recent files when it is shown.
+  for (const path of [onItsWay?.path, ...paths.slice(0, -1)]) if (path) touchRecent(path);
   set(docs);
   const { id } = tabOf(last);
   if (id === docs.active) {

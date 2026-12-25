@@ -153,6 +153,20 @@ test('a file from Explorer that does not arrive only holds up its own tab', asyn
   expect(JSON.parse(localStorage.getItem('noumark.recents')).map((r) => r.path)).toEqual([B, C, A]);
 });
 
+test('files from Explorer are all in Recent, but not the one on screen once it was removed', async () => {
+  const app = await boot({ files: files3 });
+  const recent = () => JSON.parse(localStorage.getItem('noumark.recents')).map((r) => r.path);
+  (await import('../src/core/recents.js')).removeRecent(A);
+  expect(recent()).toEqual([]);
+  const read = app.later('read_document', B);
+  explorer(app, B);
+  await app.asked(read);
+  explorer(app, C);
+  await until(() => app.state.path === C);
+  expect(recent()).toEqual([C, B]);
+  read.give();
+});
+
 test('a tab from last time that does not arrive does not hold up a file from Explorer', async () => {
   const slow = never(A);
   const session = { v: 1, active: 0, docs: [A, B].map((path) => ({ path, title: '', untitled: null, draft: null, view: {} })) };
