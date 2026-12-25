@@ -95,7 +95,8 @@ sourceEl.addEventListener('input', () => {
   state.steps.typed = true;
   scheduleSave();
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(() => renderDoc(), previewDelay());
+  // In reading mode the page is up to date by then, and a block may be open.
+  previewTimer = setTimeout(() => state.rendered === state.source || renderDoc(), previewDelay());
 });
 
 sourceEl.addEventListener('keydown', (e) => {

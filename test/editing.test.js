@@ -48,6 +48,20 @@ test('undo takes back an editor session as one step, and earlier steps after it'
   await tick(10);
 });
 
+test('a block that is opened right after typing in the source editor stays open', async () => {
+  const app = await boot();
+  const { previewDelay } = await import('../src/render.js');
+  toggleEditor(app);
+  const late = previewDelay();
+  app.type(app.$('#source'), 'first\n\nlast\n');
+  toggleEditor(app);
+  app.$('#doc p').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  app.type(app.$('.block-editor textarea'), 'first and more');
+  await tick(late + 50); // now the preview of the source editor would be drawn
+  app.key('Enter', { ctrlKey: true }, app.$('.block-editor textarea'));
+  await until(() => app.onDisk(DOC) === 'first and more\n\nlast\n');
+});
+
 test('an editor session without changes is no undo step', async () => {
   const app = await boot();
   app.$('#doc .task').click();

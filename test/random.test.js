@@ -157,12 +157,12 @@ async function run(seed) {
   late = false;
   for (let i = 0; i < 30; i++) {
     if (question()) app.key('Escape');
+    else actions.finishBlock();
     await pass(250);
   }
 
   const texts = [...app.disk.keys()].map(app.onDisk);
   texts.push(state.source, ...[...app.drafts.values()].map((d) => d.content));
-  if (state.blockEdit) texts.push(`${nameIn(state.source)}\n${state.blockEdit.ta.value}`);
   if (asked) texts.push(...app.called('history_save').flatMap((h) => [h.content, h.before ?? '']));
   for (const [token, name] of typed) {
     const homes = texts.filter((text) => text.split('\n').includes(token));
@@ -171,6 +171,7 @@ async function run(seed) {
   }
   for (const path of app.disk.keys()) if (withText.has(path) && !nameIn(app.onDisk(path))) problems.push(`${path} is ${JSON.stringify(app.onDisk(path))}`);
 
+  if (state.blockEdit) problems.push('a block is open that is not on the page');
   const tab = tabs.activeTab();
   if (tab.path !== state.path || tab.untitled !== state.untitled) problems.push(`the tab of ${tab.path ?? tab.untitled} shows ${screen()}`);
   if (state.mode === 'edit' && source.value !== state.source) problems.push(`the editor has ${JSON.stringify(source.value)}, the document ${JSON.stringify(state.source)}`);
