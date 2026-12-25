@@ -1,0 +1,254 @@
+//! File actions: new, rename, move to the Recycle Bin.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::error::{self, from_io};
+use crate::fsutil::{check_file_name, create_new, path_key};
+use crate::history::{History, Kind};
+use crate::index::LinkIndex;
+use crate::paths::is_markdown;
+
+/// Adds ".md" to a name without a Markdown or text extension.
+pub fn with_extension(name: &str) -> String {
+    let name = name.trim();
+    let p = Path::new(name);
+    let txt = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"));
+    if is_markdown(p) || txt {
+        name.to_string()
+    } else {
+        format!("{name}.md")
+    }
+}
+
+/// Creates a new document. An existing file is never touched.
+pub fn create(dir: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
+    let name = with_extension(name);
+    check_file_name(&name)?;
+    let path = dir.join(&name);
+    create_new(&path, content.as_bytes()).map_err(|e| from_io(&e))?;
+    Ok(path)
+}
+
+/// The path a file gets when renamed, after checking that it is free.
+pub fn rename_target(path: &Path, new_name: &str) -> Result<PathBuf, String> {
+    let name = new_name.trim();
+    let keep = path.extension().map(|e| e.to_string_lossy().into_owned());
+    let name = match (Path::new(name).extension(), keep) {
+        (None, Some(ext)) => format!("{name}.{ext}"),
+        _ => name.to_string(),
+    };
+    check_file_name(&name)?;
+    let target = path.parent().ok_or(error::INVALID)?.join(&name);
+    // Changing only upper and lower case is a rename to the same file.
+    let same_file = path_key(&target) == path_key(path);
+    if !same_file && target.exists() {
+        return Err(error::EXISTS.into());
+    }
+    Ok(target)
+}
+
+pub fn rename(path: &Path, target: &Path) -> Result<(), String> {
+    if path_key(target) != path_key(path) && target.exists() {
+        return Err(error::EXISTS.into());
+    }
+    fs::rename(path, target).map_err(|e| from_io(&e))
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Renamed {
+    pub path: String,
+    /// Files whose links were rewritten.
+    pub updated: Vec<String>,
+    /// Files with links to the old name that could not be rewritten.
+    pub failed: Vec<String>,
+}
+
+/// Renames a document and, only when asked, the links that lead to it. Each
+/// file that gets edited is stored in the version history first.
+pub fn rename_document(
+    index: &LinkIndex,
+    history: &History,
+    path: &Path,
+    new_name: &str,
+    update_links: bool,
+    now: u64,
+) -> Result<Renamed, String> {
+    let target = rename_target(path, new_name)?;
+    let plan = update_links.then(|| index.plan_rename(path, &target));
+    rename(path, &target)?;
+    // The document is renamed at this point, so problems with the history are
+    // not a reason to report a failure.
+    let _ = history.renamed(path, &target);
+    let (updated, failed) = plan.map_or_else(Default::default, |plan| {
+        for e in &plan.edits {
+            let _ = history.save(&e.path, &e.after, Some(&e.before), Kind::Manual, now);
+        }
+        plan.apply()
+    });
+    let text = |list: Vec<PathBuf>| {
+        list.into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    };
+    Ok(Renamed {
+        path: target.to_string_lossy().into_owned(),
+        updated: text(updated),
+        failed: text(failed),
+    })
+}
+
+/// Moves a file to the Recycle Bin. Returns false when the user kept it.
+/// Windows asks first when a file can't be recycled, for example on a network
+/// drive, so nothing is ever deleted for good without a question.
+#[cfg(windows)]
+pub fn trash(path: &Path) -> Result<bool, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+    };
+
+    if !path.is_absolute() || !path.is_file() {
+        return Err(error::GONE.into());
+    }
+    // The list of paths ends with an extra NUL. A "/" would not be understood.
+    let from: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .map(|c| {
+            if c == u16::from(b'/') {
+                u16::from(b'\\')
+            } else {
+                c
+            }
+        })
+        .chain([0, 0])
+        .collect();
+    // Shell extensions expect COM on the calling thread, so use a fresh one.
+    let result = std::thread::spawn(move || {
+        // SAFETY: all fields are plain data for which zero is a valid value.
+        let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+        op.wFunc = FO_DELETE;
+        op.pFrom = from.as_ptr();
+        op.fFlags =
+            (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT | FOF_NOERRORUI)
+                as _;
+        // SAFETY: `from` outlives the call and ends with two NULs; COM is
+        // initialised and released on this same thread.
+        unsafe {
+            let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+            let code = SHFileOperationW(&mut op);
+            if com >= 0 {
+                CoUninitialize();
+            }
+            (code, op.fAnyOperationsAborted != 0)
+        }
+    })
+    .join()
+    .map_err(|_| error::TRASH.to_string())?;
+    match result {
+        (0, aborted) => Ok(!aborted),
+        // DE_OPCANCELLED and ERROR_CANCELLED
+        (0x75 | 1223, _) => Ok(false),
+        _ => Err(error::TRASH.into()),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn trash(_path: &Path) -> Result<bool, String> {
+    Err(error::TRASH.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdir::TestDir;
+
+    #[test]
+    fn new_files_get_an_extension_and_never_overwrite() {
+        let d = TestDir::new();
+        assert_eq!(
+            create(d.path(), "Notes v1.2", "x").unwrap(),
+            d.path().join("Notes v1.2.md")
+        );
+        assert_eq!(
+            create(d.path(), "a.markdown", "").unwrap(),
+            d.path().join("a.markdown")
+        );
+        assert_eq!(
+            create(d.path(), "a.txt", "").unwrap(),
+            d.path().join("a.txt")
+        );
+        assert!(create(d.path(), "Notes v1.2.md", "y") == Err(error::EXISTS.into()));
+        assert_eq!(d.read("Notes v1.2.md"), "x");
+        assert!(create(d.path(), "../a", "").is_err());
+        assert!(create(&d.path().join("none"), "a", "").is_err());
+    }
+
+    #[test]
+    fn rename_checks_the_new_name() {
+        let d = TestDir::new();
+        let a = d.file("a.md", "x");
+        d.file("b.md", "y");
+        assert_eq!(rename_target(&a, "c").unwrap(), d.path().join("c.md"));
+        assert_eq!(rename_target(&a, "c.txt").unwrap(), d.path().join("c.txt"));
+        assert!(rename_target(&a, "b.md").is_err());
+        assert!(rename_target(&a, "x/y.md").is_err());
+        assert!(rename_target(&a, "a.md").is_ok());
+        assert!(rename(&a, &d.path().join("b.md")).is_err());
+        rename(&a, &d.path().join("c.md")).unwrap();
+        assert_eq!(
+            (d.read("c.md").as_str(), d.read("b.md").as_str()),
+            ("x", "y")
+        );
+    }
+
+    #[test]
+    fn renaming_edits_links_only_when_asked_and_keeps_the_old_text() {
+        use crate::history::Policy;
+        use std::sync::atomic::AtomicBool;
+
+        let d = TestDir::new();
+        let app = TestDir::new();
+        let history = History::new(app.path(), Policy::default());
+        let doc = d.file("setup.md", "# Setup");
+        let other = d.file("a.md", "[s](setup.md) [[setup]]");
+        history
+            .save(&doc, "# Setup", None, Kind::Manual, 1_000)
+            .unwrap();
+        let mut index = LinkIndex::default();
+        index.refresh(d.path(), &AtomicBool::new(false));
+
+        let r = rename_document(&index, &history, &doc, "install", false, 2_000).unwrap();
+        assert_eq!((r.updated.len(), r.failed.len()), (0, 0));
+        assert_eq!(d.read("a.md"), "[s](setup.md) [[setup]]");
+        let doc = d.path().join("install.md");
+        assert_eq!(r.path, doc.to_string_lossy());
+        assert_eq!(history.list(&doc).len(), 1);
+
+        d.file("a.md", "[s](install.md) [[install]]");
+        index.refresh(d.path(), &AtomicBool::new(false));
+        let r = rename_document(&index, &history, &doc, "guide.md", true, 3_000).unwrap();
+        assert_eq!(r.updated, [other.to_string_lossy()]);
+        assert_eq!(d.read("a.md"), "[s](guide.md) [[guide]]");
+        let versions = history.list(&other);
+        assert!(versions
+            .iter()
+            .any(|v| history.read(&other, &v.id).unwrap() == "[s](install.md) [[install]]"));
+
+        d.file("taken.md", "");
+        let doc = d.path().join("guide.md");
+        assert_eq!(
+            rename_document(&index, &history, &doc, "taken", true, 4_000),
+            Err(error::EXISTS.into())
+        );
+        assert_eq!(d.read("a.md"), "[s](guide.md) [[guide]]");
+    }
+}

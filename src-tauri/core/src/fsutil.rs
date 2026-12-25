@@ -1,0 +1,254 @@
+//! Small file-system helpers shared by the other modules.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::error;
+use crate::paths::normalize;
+
+static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// A form of the path that is equal for two spellings of the same file.
+/// Windows file names are case-insensitive.
+pub fn path_key(p: &Path) -> String {
+    let s = normalize(p).to_string_lossy().replace('\\', "/");
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s
+    }
+}
+
+/// Writes through a temporary file in the same folder, so a crash leaves
+/// either the old or the new content, never half of it.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no folder"))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let n = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".{name}.{}-{n}.tmp", std::process::id()));
+    let result = (|| {
+        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Creates a file that must not exist yet. Never overwrites.
+pub fn create_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let result = f.write_all(bytes).and_then(|_| f.sync_all());
+    if result.is_err() {
+        drop(f);
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+const RESERVED: [&str; 22] = [
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
+fn is_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    RESERVED.contains(&stem.to_ascii_lowercase().as_str())
+}
+
+fn is_forbidden(c: char) -> bool {
+    c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+}
+
+/// Checks a name typed by the user against the Windows rules.
+pub fn check_file_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err(error::NAME_EMPTY.into());
+    }
+    if name.chars().any(is_forbidden) {
+        return Err(error::NAME_CHARS.into());
+    }
+    if name.ends_with('.') || name.ends_with(' ') || name.starts_with(' ') {
+        return Err(error::NAME_EDGES.into());
+    }
+    if is_reserved(name) {
+        return Err(error::NAME_RESERVED.into());
+    }
+    if name.encode_utf16().count() > 200 {
+        return Err(error::NAME_LONG.into());
+    }
+    Ok(())
+}
+
+/// Turns any text into a usable file name stem.
+pub fn sanitize_stem(text: &str, fallback: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        let c = if is_forbidden(c) || c.is_whitespace() {
+            '-'
+        } else {
+            c
+        };
+        if c == '-' && (out.is_empty() || out.ends_with('-')) {
+            continue;
+        }
+        out.push(c);
+        if out.chars().count() >= 80 {
+            break;
+        }
+    }
+    let out = out.trim_matches(|c| c == '-' || c == '.').to_string();
+    if out.is_empty() || is_reserved(&out) {
+        fallback.to_string()
+    } else {
+        out
+    }
+}
+
+/// Relative link from a folder to a file, with forward slashes. `None` when
+/// they are on different drives.
+pub fn relative(from_dir: &Path, target: &Path) -> Option<String> {
+    let split = |p: &Path| -> Vec<String> {
+        normalize(p)
+            .to_string_lossy()
+            .replace('\\', "/")
+            .split('/')
+            .map(str::to_string)
+            .collect()
+    };
+    let same = |a: &str, b: &str| {
+        if cfg!(windows) {
+            a.to_lowercase() == b.to_lowercase()
+        } else {
+            a == b
+        }
+    };
+    let (a, b) = (split(from_dir), split(target));
+    let a: Vec<_> = a.into_iter().filter(|s| !s.is_empty()).collect();
+    let b: Vec<_> = b.into_iter().filter(|s| !s.is_empty()).collect();
+    if cfg!(windows) && !matches!((a.first(), b.first()), (Some(x), Some(y)) if same(x, y)) {
+        return None;
+    }
+    let mut i = 0;
+    while i < a.len() && i + 1 < b.len() && same(&a[i], &b[i]) {
+        i += 1;
+    }
+    let mut parts = vec!["..".to_string(); a.len() - i];
+    parts.extend(b[i..].iter().cloned());
+    Some(parts.join("/"))
+}
+
+/// Decodes a text file: UTF-8 (with or without BOM) or UTF-16 with a BOM.
+/// Returns `None` for binary content.
+pub fn decode_text(bytes: &[u8]) -> Option<String> {
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| unit([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    if bytes.starts_with(&[0xff, 0xfe]) {
+        return Some(utf16(u16::from_le_bytes));
+    }
+    if bytes.starts_with(&[0xfe, 0xff]) {
+        return Some(utf16(u16::from_be_bytes));
+    }
+    if bytes[..bytes.len().min(8192)].contains(&0) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(bytes);
+    Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdir::TestDir;
+
+    #[test]
+    fn atomic_write_replaces_and_leaves_no_temp_file() {
+        let d = TestDir::new();
+        let p = d.file("a.md", "old");
+        write_atomic(&p, b"new").unwrap();
+        assert_eq!(d.read("a.md"), "new");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn create_new_never_overwrites() {
+        let d = TestDir::new();
+        let p = d.file("a.md", "old");
+        let e = create_new(&p, b"new").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(d.read("a.md"), "old");
+    }
+
+    #[test]
+    fn file_names_follow_the_windows_rules() {
+        for ok in [
+            "notes.md",
+            "Catatan rapat.md",
+            "a.b.c.md",
+            "日本.md",
+            ".hidden.md",
+        ] {
+            assert!(check_file_name(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "", "  ", "a/b.md", "a\\b.md", "a:b", "nul", "NUL.md", "com1.txt", "x.", "x ", " x",
+            "a?b",
+        ] {
+            assert!(check_file_name(bad).is_err(), "{bad}");
+        }
+        assert!(check_file_name(&"x".repeat(300)).is_err());
+    }
+
+    #[test]
+    fn stems_are_sanitized() {
+        assert_eq!(sanitize_stem("My  photo: 1/2", "image"), "My-photo-1-2");
+        assert_eq!(sanitize_stem("../..", "image"), "image");
+        assert_eq!(sanitize_stem("con", "image"), "image");
+        assert_eq!(sanitize_stem("", "image"), "image");
+        assert!(sanitize_stem(&"x".repeat(500), "i").len() <= 80);
+    }
+
+    #[test]
+    fn relative_paths() {
+        let root = if cfg!(windows) { "C:/n" } else { "/n" };
+        let r = |a: &str, b: &str| {
+            relative(
+                Path::new(&format!("{root}/{a}")),
+                Path::new(&format!("{root}/{b}")),
+            )
+        };
+        assert_eq!(r("docs", "docs/a.md").as_deref(), Some("a.md"));
+        assert_eq!(r("docs/x", "docs/a.md").as_deref(), Some("../a.md"));
+        assert_eq!(r("docs", "img/a b.png").as_deref(), Some("../img/a b.png"));
+    }
+
+    #[test]
+    fn text_decoding() {
+        assert_eq!(decode_text(b"\xef\xbb\xbfhi").as_deref(), Some("hi"));
+        assert_eq!(decode_text(b"\xff\xfeh\0i\0").as_deref(), Some("hi"));
+        assert_eq!(decode_text(b"\xfe\xff\0h\0i").as_deref(), Some("hi"));
+        assert_eq!(decode_text(b"PK\x03\x04\0\0"), None);
+        assert_eq!(decode_text(b"").as_deref(), Some(""));
+    }
+}

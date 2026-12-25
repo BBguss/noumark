@@ -26,6 +26,10 @@ impl TestDir {
         fs::write(&p, content).unwrap();
         p
     }
+
+    pub fn read(&self, rel: &str) -> String {
+        fs::read_to_string(self.0.join(rel)).unwrap()
+    }
 }
 
 impl Drop for TestDir {

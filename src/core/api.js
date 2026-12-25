@@ -1,0 +1,77 @@
+// The commands of the Rust core that the new features use, as plain functions.
+// Errors reject with a code or a message from Windows; errorText() turns
+// either into text for the user.
+
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { STRINGS, t } from '../strings.js';
+
+export function errorText(error) {
+  const code = String(error?.message ?? error);
+  return `error.${code}` in STRINGS.en ? t(`error.${code}`) : code;
+}
+
+export const drafts = {
+  save: (draft) => invoke('draft_save', { draft }),
+  list: () => invoke('draft_list'),
+  load: (id) => invoke('draft_load', { id }),
+  discard: (id) => invoke('draft_discard', { id }),
+};
+
+export const history = {
+  /** `before` is what the file held before this save. */
+  save: (path, content, before = null, manual = false) => invoke('history_save', { path, content, before, manual }),
+  list: (path) => invoke('history_list', { path }),
+  read: (path, id) => invoke('history_read', { path, id }),
+  forget: (path) => invoke('history_forget', { path }),
+};
+
+export const files = {
+  create: (dir, name, content = '') => invoke('create_file', { dir, name, content }),
+  /** { path, links: [{ path, rel, links }] }: the new path and who links to the file. */
+  previewRename: (root, path, name) => invoke('rename_preview', { root, path, name }),
+  /** `updateLinks` rewrites other files, so ask the user first. */
+  rename: (root, path, name, updateLinks = false) => invoke('rename_file', { root, path, name, updateLinks }),
+  /** Resolves to false when the user kept the file. */
+  trash: (path) => invoke('trash_file', { path }),
+  reveal: (path) => invoke('reveal', { path }),
+  rebaseLinks: (source, from, to) => invoke('rebase_links', { source, from, to }),
+};
+
+export const links = {
+  backlinks: (root, path) => invoke('backlinks', { root, path }),
+  resolveWiki: (root, from, page) => invoke('resolve_wiki', { root, from, page }),
+  checkDocument: (root, path, source) => invoke('check_document', { root, path, source }),
+};
+
+// Raw bodies carry only bytes, so text goes along in percent-encoded headers.
+const raw = (cmd, bytes, headers) =>
+  invoke(cmd, bytes, { headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, encodeURIComponent(v)])) });
+
+export const images = {
+  /** Saves image bytes next to the document: { path, link, created }. */
+  save: (document, name, bytes) => raw('save_image', bytes, { 'x-document': document, 'x-name': name }),
+  add: (document, source) => invoke('add_image', { document, source }),
+  dataUri: (path) => invoke('image_data', { path }),
+  savePng: (path, bytes) => raw('save_png', bytes, { 'x-path': path }),
+};
+
+/**
+ * Runs folder-wide work that reports file by file. Starting the same kind of
+ * job again cancels the one before it, and a cancelled job reports nothing more.
+ */
+function job(cmd, name, args, onFile) {
+  let live = true;
+  const channel = new Channel();
+  channel.onmessage = (file) => live && onFile(file);
+  return {
+    done: invoke(cmd, { job: name, onFile: channel, ...args }),
+    cancel() {
+      live = false;
+      return invoke('cancel_job', { job: name });
+    },
+  };
+}
+
+/** query: { text, caseSensitive, wholeWord, regex, allFiles } */
+export const searchFolder = (root, query, onFile) => job('search_folder', 'search', { root, query }, onFile);
+export const checkFolder = (root, onFile) => job('check_folder', 'check', { root }, onFile);

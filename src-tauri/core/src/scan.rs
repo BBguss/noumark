@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::paths::is_markdown;
 
-const SKIP_DIRS: [&str; 8] = [
+pub(crate) const SKIP_DIRS: [&str; 8] = [
     "node_modules",
     "target",
     "dist",
@@ -110,7 +110,7 @@ fn entry(root: &Path, p: PathBuf) -> Entry {
 
 /// Hidden and system entries, such as `AppData` or the recycle bin.
 #[cfg(windows)]
-fn is_hidden(e: &fs::DirEntry) -> bool {
+pub(crate) fn is_hidden(e: &fs::DirEntry) -> bool {
     use std::os::windows::fs::MetadataExt;
     const HIDDEN: u32 = 0x2;
     const SYSTEM: u32 = 0x4;
@@ -120,7 +120,7 @@ fn is_hidden(e: &fs::DirEntry) -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_hidden(_: &fs::DirEntry) -> bool {
+pub(crate) fn is_hidden(_: &fs::DirEntry) -> bool {
     false
 }
 

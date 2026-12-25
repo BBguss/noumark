@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -314,6 +316,7 @@ fn main() {
     }
 
     tauri::Builder::default()
+        .manage(commands::Features::new(&identifier))
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(p) = file_from_args(args, Path::new(&cwd)) {
                 let state = app.state::<AppState>();
@@ -372,6 +375,29 @@ fn main() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            commands::draft_save,
+            commands::draft_list,
+            commands::draft_load,
+            commands::draft_discard,
+            commands::history_save,
+            commands::history_list,
+            commands::history_read,
+            commands::history_forget,
+            commands::search_folder,
+            commands::check_folder,
+            commands::cancel_job,
+            commands::check_document,
+            commands::backlinks,
+            commands::resolve_wiki,
+            commands::create_file,
+            commands::rename_preview,
+            commands::rename_file,
+            commands::trash_file,
+            commands::rebase_links,
+            commands::save_image,
+            commands::add_image,
+            commands::image_data,
+            commands::save_png,
             take_pending,
             set_background,
             read_document,
