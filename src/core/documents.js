@@ -158,7 +158,7 @@ export function fromSession(data, { hasDraft = () => true } = {}) {
 
 // Fields of the shared app state (state.js) that belong to the window; all
 // others describe the open document and move with its tab.
-export const WINDOW_FIELDS = ['files', 'root', 'openDirs'];
+export const WINDOW_FIELDS = ['files', 'truncated', 'root', 'openDirs'];
 
 /** Takes the open document out of the app state. Flush pending saves first. */
 export function takeBuffer(app) {
