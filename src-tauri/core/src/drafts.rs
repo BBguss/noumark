@@ -25,6 +25,10 @@ pub struct Draft {
     /// can be merged if the file has changed since.
     #[serde(default)]
     pub base: Option<String>,
+    /// The line ending of that file, for when it can't be read any more or has
+    /// changed.
+    #[serde(default)]
+    pub eol: Option<String>,
     #[serde(default)]
     pub saved_at: u64,
     #[serde(default)]
@@ -132,6 +136,7 @@ mod tests {
             title: "Untitled".into(),
             path: None,
             base: None,
+            eol: None,
             saved_at,
             content: content.into(),
         }
@@ -176,6 +181,20 @@ mod tests {
         );
         let got = Drafts::new(d.path()).load("x").unwrap();
         assert_eq!((got.v, got.content.as_str(), got.path), (1, "hi", None));
+    }
+
+    /// The page sends and gets a draft as JSON; every field has to come back.
+    #[test]
+    fn what_the_page_stores_comes_back() {
+        let d = TestDir::new();
+        let s = Drafts::new(d.path());
+        let sent = serde_json::json!({
+            "v": 1, "id": "x", "title": "a.md", "path": "C:\\a.md", "base": null,
+            "eol": "\r\n", "savedAt": 5, "content": "one\ntwo\n",
+        });
+        s.save(&serde_json::from_value(sent.clone()).unwrap())
+            .unwrap();
+        assert_eq!(serde_json::to_value(s.load("x").unwrap()).unwrap(), sent);
     }
 
     #[test]
