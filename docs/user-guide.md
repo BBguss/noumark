@@ -115,6 +115,7 @@ Links behave like a browser:
 | `[Install](./setup.md#install)` | Opens it and scrolls to the *Install* heading |
 | `[Top](#introduction)` | Scrolls within the current document |
 | `[License](/LICENSE.md)` | A leading `/` starts at the repository root, like on GitHub |
+| `[[Setup]]`, `[[Setup#Install\|how to install]]` | Opens the page with that name, wherever it is in the folder. If several pages have it, one next to the document comes first |
 | `[Setup](./setup)` (no extension) | Opens `setup.md` if it exists |
 | `https://…`, `mailto:` | Opens in your default browser or mail app |
 | `./diagram.pdf`, other documents, images, audio, video and folders | Opens with the default app |
@@ -161,6 +162,8 @@ Noumark uses [markdown-it](https://github.com/markdown-it/markdown-it) (CommonMa
 
 - GitHub-style **tables**, **task lists**, ~~strikethrough~~ and automatic links
 - **Footnotes** (`[^1]`)
+- GitHub **callouts**: a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`
+- **Wiki links** between pages: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]`
 - **YAML front matter**, shown as a small metadata card
 - **Syntax highlighting** for common languages, plus PowerShell, Dockerfile and Nginx
 - **Mermaid** diagrams in ```` ```mermaid ```` code blocks
@@ -176,5 +179,6 @@ See [`examples/showcase.md`](../examples/showcase.md) for a document that uses a
 |---|---|
 | Window size and position, last background colour | `%APPDATA%\com.kroombox.noumark\window.json` |
 | Preferences, recent files | WebView2 local storage in `%LOCALAPPDATA%\com.kroombox.noumark\` |
+| Earlier versions of the documents you edited in Noumark (up to 30 days and 200 MB) | `%LOCALAPPDATA%\com.kroombox.noumark\history\` |
 
 Uninstalling through Windows Settings removes the app. Delete the two folders above to remove your settings too.

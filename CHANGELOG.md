@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Formatting toolbar in reading mode. Select text, including text inside table cells, to apply bold, italic, strikethrough, inline code, links, images, headings, quotes and bullet lists, or to insert and delete table rows and columns. The Markdown source is rewritten in place.
 - Undo and redo (`Ctrl+Z` / `Ctrl+Y`) for every edit made from reading mode.
 - The interface is available in Bahasa Indonesia as well as English (**Settings → Language**).
+- GitHub callouts: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]`.
+- Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
+- Every save keeps a version of the document on your computer, for up to 30 days and 200 MB. The list of versions to go back to comes with the new screens.
+- Groundwork without a screen yet: new documents with drafts that survive a crash, Save As, tabs, pinned files, find and replace, search in the folder, HTML export, printing, pasting pictures and formatted text, table tools, an insert menu with a table of contents, backlinks, a link check, and renaming or recycling files.
 
 ### Changed
 
