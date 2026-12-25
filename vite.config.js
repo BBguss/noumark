@@ -8,4 +8,8 @@ export default defineConfig({
     outDir: 'dist',
     chunkSizeWarningLimit: 4000,
   },
+  test: {
+    include: ['test/**/*.test.js'],
+    environment: 'jsdom',
+  },
 });

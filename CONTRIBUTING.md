@@ -27,6 +27,7 @@ See [docs/architecture.md](docs/architecture.md) for an overview of the code bef
 ## Before you open a pull request
 
 ```powershell
+npm test                                       # frontend tests (Vitest)
 npm run build                                  # the frontend must build
 cd src-tauri
 cargo fmt --check                              # Rust formatting
