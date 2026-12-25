@@ -9,6 +9,7 @@ import { copyPath, pickFile, reveal, saveAs } from './files.js';
 import { updateToc } from './editing.js';
 import { startRename, trashFile } from './fileops.js';
 import { openFind } from './find.js';
+import { openHistory } from './history.js';
 import { icon } from './icons.js';
 import { setMode, setZoom, setWidth, cycleWidth, stepWidth, cycleTheme, setPref, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { scrollToId } from './navigation.js';
@@ -29,6 +30,7 @@ const commands = () => [
   { title: t('file.new'), key: 'Ctrl N', icon: 'fileNew', run: newFile },
   { title: t('cmd.open'), key: 'Ctrl O', icon: 'open', run: pickFile },
   { title: t('file.saveAs'), key: 'Ctrl Shift S', icon: 'saveAs', run: saveAs },
+  { title: t('history.title'), icon: 'history', run: openHistory },
   { title: t('file.rename'), icon: 'edit', run: () => state.path && startRename(state.path) },
   { title: t('file.trash'), icon: 'trash', run: () => state.path && trashFile(state.path) },
   { title: t('tab.new'), icon: 'plus', run: newTab },

@@ -9,6 +9,7 @@ import { ask } from './dialog.js';
 import { openFile, reloadFromDisk, setAside, settle, showName, whileNotSaving } from './document.js';
 import { $, toast } from './dom.js';
 import { copyPath, reveal } from './files.js';
+import { openHistory } from './history.js';
 import { setMode } from './layout.js';
 import { onContextMenu } from './menu.js';
 import { MD_RE, basename, decodeUri, dirname } from './paths.js';
@@ -202,6 +203,12 @@ export async function trashFile(path) {
   toast(t('files.trashed', { name: basename(path) }));
 }
 
+async function historyOf(path) {
+  const tab = tabOf(path);
+  await (tab ? showTab(tab.id) : openFile(path));
+  if (samePath(state.path, path)) openHistory();
+}
+
 // ───────── menus ─────────
 
 const fileMenu = (path) => [
@@ -211,6 +218,7 @@ const fileMenu = (path) => [
   { icon: 'fileNew', label: t('file.newHere'), run: () => newFileIn(folderOf(path)) },
   { icon: 'folderNew', label: t('file.newFolder'), run: () => newFolderIn(folderOf(path)) },
   { icon: 'edit', label: t('file.rename'), key: 'F2', run: () => startRename(path) },
+  { icon: 'history', label: t('history.title'), run: () => historyOf(path) },
   '|',
   { icon: 'folder', label: t('file.reveal'), run: () => reveal(path) },
   { icon: 'copy', label: t('file.copyPath'), run: () => copyPath(path) },

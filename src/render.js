@@ -4,6 +4,7 @@ import { $, docEl, scroller, escapeHtml, isDark } from './dom.js';
 import { fmtbar } from './editing.js';
 import { runFind } from './find.js';
 import { refreshHandles } from './handles.js';
+import { refreshHistory } from './history.js';
 import { render } from './md.js';
 import { buildToc, onScroll } from './outline.js';
 import { dirname } from './paths.js';
@@ -45,6 +46,7 @@ export function renderDoc({ flash = false } = {}) {
   fitWide();
   markMissing();
   refreshHandles();
+  refreshHistory();
   if (!$('#findbar').hidden) runFind(false);
 
   $('#st-words').textContent = words === undefined ? '' : t('status.words', { n: words.toLocaleString() });

@@ -6,6 +6,7 @@
 
 import { saveAs, copyPath, pickFile, reveal } from './files.js';
 import { $, escapeHtml, win } from './dom.js';
+import { openHistory } from './history.js';
 import { icon } from './icons.js';
 import { onContextMenu, openMenu } from './menu.js';
 import { MD_RE, basename, dirname } from './paths.js';
@@ -118,7 +119,7 @@ function tabMenu(id) {
   ];
   if (tab.path || tab.untitled !== null) items.push('|', { icon: 'saveAs', label: t('file.saveAs'), run: async () => (await showTab(id)) === 'opened' && saveAs() });
   if (tab.path) {
-    items.push(pinItem(tab.path), { icon: 'folder', label: t('file.reveal'), run: () => reveal(tab.path) }, { icon: 'copy', label: t('file.copyPath'), run: () => copyPath(tab.path) });
+    items.push({ icon: 'history', label: t('history.title'), run: async () => (await showTab(id)) === 'opened' && openHistory() }, pinItem(tab.path), { icon: 'folder', label: t('file.reveal'), run: () => reveal(tab.path) }, { icon: 'copy', label: t('file.copyPath'), run: () => copyPath(tab.path) });
   }
   return items;
 }
@@ -136,6 +137,7 @@ function fileMenu() {
     { icon: 'plus', label: t('tab.new'), run: newTab },
     '|',
     { icon: 'saveAs', label: t('file.saveAs'), key: 'Ctrl Shift S', off: none, run: saveAs },
+    { icon: 'history', label: t('history.title'), off: !path, run: openHistory },
     '|',
     { icon: 'folder', label: t('file.reveal'), off: !path, run: () => reveal(path) },
     { icon: 'settings', label: t('settings.title'), key: 'Ctrl ,', run: openSettings },

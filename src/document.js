@@ -12,6 +12,7 @@ import { ask } from './dialog.js';
 import { win, $, app, focusDocument, scroller, sourceEl, toast, setText } from './dom.js';
 import { beginSession, commitBlockEdit } from './editing.js';
 import { saveAs } from './files.js';
+import { closeHistory } from './history.js';
 import { showMode } from './layout.js';
 import { joinEol, merge3, splitEol } from './lines.js';
 import { updateNav, scrollToId } from './navigation.js';
@@ -76,6 +77,7 @@ export async function openFile(path, opts = {}) {
 /** Puts the document in `state` on screen, or the start screen if there is none. */
 export function present({ scroll = 0, hash, place } = {}) {
   const { path } = state;
+  closeHistory();
   showMode();
   sourceEl.readOnly = !!state.readOnly;
   if (state.mode === 'edit') {
@@ -215,8 +217,14 @@ export async function flushSave() {
 /** What Ctrl+S does: also finishes the block being edited, and asks for a file if there is none. */
 export function saveNow() {
   if (state.blockEdit) commitBlockEdit();
-  if (state.path) return flushSave();
+  if (state.path) return flushSave().then(keepVersion);
   return isOpen() && saveAs();
+}
+
+/** After Ctrl+S: a version of its own, not one that is joined with the next automatic saves. */
+function keepVersion(saved) {
+  if (saved && state.path && !state.readOnly) history.save(state.path, state.source, null, true).catch(console.error);
+  return saved;
 }
 
 /** Does `work` while nothing is saved, for example because the file moves. */

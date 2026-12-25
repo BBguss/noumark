@@ -10,6 +10,7 @@ import { initFileMenus } from './fileops.js';
 import { openFiles, pickFile, saveAs } from './files.js';
 import { openFind, closeFind, replaceEvery, replaceOne, runFind, stepFind, toggleCase, toggleReplace } from './find.js';
 import { closeTable, initHandles } from './handles.js';
+import { closeHistory } from './history.js';
 import { hydrateIcons } from './icons.js';
 import { setMode, editorTools, applyShellStrings, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { goBack, goForward, scrollToId, handleLink, followWiki } from './navigation.js';
@@ -242,7 +243,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (fmtbar.handleKey(e)) return;
   const typing = e.target.closest?.('textarea, input:not([type="checkbox"], [type="range"], [type="color"]), [contenteditable]');
-  if (ctrl && !typing && state.mode === 'read' && isOpen()) {
+  if (ctrl && !typing && state.mode === 'read' && isOpen() && !app.classList.contains('history')) {
     if (k === 'z' && !e.shiftKey) return e.preventDefault(), undo();
     if (k === 'y' || (k === 'z' && e.shiftKey)) return e.preventDefault(), redo();
   }
@@ -273,7 +274,7 @@ document.addEventListener('keydown', (e) => {
     if (fmtbar.visible) return fmtbar.hide(), window.getSelection()?.removeAllRanges();
     if (!$('#palette').hidden) return closePalette();
     if (!$('#settings').hidden) return closeSettings();
-    if (closeTable()) return;
+    if (closeHistory() || closeTable()) return;
     if (!$('#findbar').hidden) return closeFind();
     if (app.classList.contains('focus')) return toggleFocus();
   }

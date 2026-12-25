@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Pictures and diagrams open in a viewer with zoom, and can be copied or saved as PNG; diagrams and SVG pictures also as SVG.
 - Links to pages that don't exist yet are marked, and a click creates the page.
 - The table of contents in a document can be brought up to date from the command palette.
+- Version history: File menu, tab menu, file menu and command palette. It lists the stored versions of a file, shows what is different from the current text, and brings one back. The text from before is kept too.
+- Ctrl+S keeps a version of its own, instead of one that is joined with the next automatic saves.
 
 ### Changed
 

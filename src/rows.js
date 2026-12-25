@@ -1,6 +1,6 @@
 // Lists of rows. The Tab key stops at one row; the arrow keys go to the others.
 
-const keyOf = (row) => `${row.dataset.path}|${row.dataset.line ?? ''}`;
+const keyOf = (row) => row.dataset.id ?? `${row.dataset.path}|${row.dataset.line ?? ''}`;
 
 function setStop(rows, row) {
   for (const r of rows) r.tabIndex = r === row ? 0 : -1;

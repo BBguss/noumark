@@ -4,6 +4,7 @@
 import { history } from './core/api.js';
 import { applyToTextarea, compile, findAll, nearest, replaceAll, replaceNext } from './core/findreplace.js';
 import { $, borrowFocus, docEl, scroller, smooth, sourceEl, toast } from './dom.js';
+import { closeHistory } from './history.js';
 import { setMode } from './layout.js';
 import { clearSource, sourceRanges } from './source-marks.js';
 import { isOpen, state } from './state.js';
@@ -27,6 +28,7 @@ const isShown = () => !$('#findbar').hidden;
 /** @param {{replace?: boolean}} [o]  shows the second row, for replacing */
 export function openFind({ replace = false } = {}) {
   if (!isOpen()) return;
+  closeHistory();
   const input = $('#find-input');
   const { selectionStart, selectionEnd, value } = sourceEl;
   const sel = editing() ? value.slice(selectionStart, selectionEnd) : window.getSelection()?.toString();
