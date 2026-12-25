@@ -1,6 +1,8 @@
 // Find and replace for the source editor. The search works on plain text; the
 // last functions put a result into a textarea as one undo step.
 
+import { replaceText } from './textsteps.js';
+
 const SPECIAL = /[\\^$.*+?()[\]{}|/]/g;
 const WORD = '[\\p{L}\\p{N}_]';
 
@@ -120,7 +122,7 @@ export function minimalEdit(a, b) {
 
 /**
  * Changes the text of a textarea so that one Ctrl+Z takes it back. Setting
- * `value` would clear the undo history, so the change goes in as typed text.
+ * `value` would end the undo history, so the change goes in as typed text.
  * Returns false if that was not possible: then the undo history is gone.
  */
 export function applyToTextarea(ta, next, selection) {
@@ -134,7 +136,7 @@ export function applyToTextarea(ta, next, selection) {
     const typed = long ? false : text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete');
     undoable = !!typed && ta.value === next;
     if (!undoable) {
-      ta.value = next;
+      replaceText(ta, next);
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }

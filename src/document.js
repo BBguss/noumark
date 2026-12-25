@@ -12,7 +12,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { errorText, history } from './core/api.js';
 import { samePath } from './core/documents.js';
 import { touchRecent } from './core/recents.js';
-import { addStep, noSteps } from './core/textsteps.js';
+import { addStep, noSteps, replaceText } from './core/textsteps.js';
 import { ask } from './dialog.js';
 import { win, $, app, focusDocument, scroller, sourceEl, toast, setText } from './dom.js';
 import { beginSession, commitBlockEdit } from './editing.js';
@@ -97,8 +97,11 @@ export function present({ scroll = 0, hash, place } = {}) {
   showMode();
   sourceEl.readOnly = !!state.readOnly;
   if (state.mode === 'edit') {
-    // Setting the same text again would empty the editor's own undo list.
-    if (sourceEl.value !== state.source) sourceEl.value = state.source;
+    // Setting the same text again would end the editor's own undo list.
+    if (sourceEl.value !== state.source) {
+      replaceText(sourceEl, state.source);
+      state.steps.typed = false;
+    }
     if (state.sessionStart === null) beginSession();
     if (state.caret) {
       sourceEl.setSelectionRange(state.caret[0], state.caret[1]);

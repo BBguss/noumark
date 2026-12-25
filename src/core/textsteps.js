@@ -1,7 +1,8 @@
 // Undo for changes that replace the whole text of a text field at once. The
-// field forgets its own undo steps then, so these are kept next to it.
+// field's own undo steps end there, so these are kept next to it.
 //
-// { texts, at }: the texts one after the other, and the one shown last.
+// { texts, at, typed }: the texts one after the other, the one shown last, and
+// whether the field got steps of its own since.
 
 const MOST = 10; // whole texts can be large
 
@@ -15,9 +16,18 @@ export function addStep({ texts, at }, before, after) {
   return { texts: next, at: next.length - 1 };
 }
 
+/** Replaces the whole text of a text field. */
+export function replaceText(field, text) {
+  // Without the empty text in between, the browser changes the text in place
+  // and its older undo steps, meant for the text before, would damage this one.
+  field.value = '';
+  field.value = text;
+}
+
 /**
  * Goes one step back (-1) or forward (1). Null when there is none, or when
- * `text` was edited since: then it is the turn of the field's own steps.
+ * `text` was edited since: then it is the turn of the field's own steps. They
+ * also go first with `typed`, because the text can be the same again.
  */
 export function takeStep({ texts, at }, text, by) {
   return texts[at] === text && texts[at + by] !== undefined ? { texts, at: at + by } : null;

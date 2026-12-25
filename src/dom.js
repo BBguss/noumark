@@ -1,6 +1,7 @@
 // Shared handles to the app window and the fixed elements of the page shell.
 
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { replaceText } from './core/textsteps.js';
 import { moveOffsets } from './lines.js';
 
 export const win = getCurrentWindow();
@@ -14,7 +15,7 @@ export const sourceEl = $('#source');
 export function setText(ta, text) {
   if (ta.value === text) return;
   const { value, selectionStart, selectionEnd, scrollTop } = ta;
-  ta.value = text;
+  replaceText(ta, text);
   ta.setSelectionRange(...moveOffsets(value, text, [selectionStart, selectionEnd]));
   ta.scrollTop = scrollTop;
 }

@@ -92,6 +92,7 @@ docEl.addEventListener('dblclick', (e) => {
 let previewTimer;
 sourceEl.addEventListener('input', () => {
   setSource(sourceEl.value);
+  state.steps.typed = true;
   scheduleSave();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => renderDoc(), previewDelay());

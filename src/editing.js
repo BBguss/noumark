@@ -145,11 +145,17 @@ function changeSourceInPlace(next) {
 
 /** Undo (-1) or redo (1) in the source editor, if the last change replaced the whole text. */
 export function stepSource(by) {
-  const next = takeStep(state.steps, sourceEl.value, by);
+  const { value } = sourceEl;
+  const next = takeStep(state.steps, value, by);
   if (!next) return false;
-  state.steps = next;
+  if (state.steps.typed) {
+    // Typed and deleted again. Once that is undone too, nothing changes here.
+    document.execCommand?.(by < 0 ? 'undo' : 'redo');
+    if (sourceEl.value !== value) return true;
+  }
   setText(sourceEl, next.texts[next.at]);
   sourceEl.dispatchEvent(new Event('input', { bubbles: true }));
+  state.steps = next;
   return true;
 }
 

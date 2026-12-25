@@ -98,6 +98,44 @@ describe('another program changes the file during an edit', () => {
     await until(() => app.onDisk(DOC).startsWith('mine'));
   });
 
+  test('text typed and deleted after that is undone first', async () => {
+    const app = await conflict();
+    const source = app.$('#source');
+    // The undo list of the browser. A step for a text that was replaced does nothing.
+    const done = [];
+    const undone = [];
+    const type = (value) => {
+      done.push([source.value, value]);
+      app.type(source, value);
+    };
+    document.execCommand = (cmd) => {
+      const [from, to] = cmd === 'undo' ? [done, undone] : [undone, done];
+      const step = from.pop();
+      if (!step) return false;
+      to.push(step);
+      const [now, then] = cmd === 'undo' ? [step[1], step[0]] : step;
+      if (source.value === now) app.type(source, then);
+      return true;
+    };
+    const press = (key) => (app.key(key, { ctrlKey: true }, source), source.value);
+    try {
+      type(source.value); // steps from before the question
+      answer(app, 'disk');
+      await until(() => app.state.source.startsWith('theirs'));
+      const theirs = TEXT.replace('one', 'theirs');
+      type(`${theirs}more\n`);
+      type(theirs);
+      expect(press('z')).toBe(`${theirs}more\n`);
+      document.execCommand('undo'); // what the browser does by itself
+      expect(source.value).toBe(theirs);
+      expect(press('z')).toBe(TEXT.replace('one', 'mine'));
+      expect(press('y')).toBe(theirs);
+      await until(() => app.onDisk(DOC) === theirs);
+    } finally {
+      delete document.execCommand;
+    }
+  });
+
   test('same lines: save mine as a copy', async () => {
     const app = await conflict();
     answer(app, 'copy');
