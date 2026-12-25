@@ -491,6 +491,7 @@ export const STRINGS = {
     'error.saveFirst': 'Save the document first',
     'error.searchEmpty': 'Type something to search for',
     'error.trash': 'The file could not be moved to the Recycle Bin',
+    'error.unsure': 'No such page was found, but this folder is too large to look at every file',
 
     'callout.note': 'Note',
     'callout.tip': 'Tip',
@@ -1022,6 +1023,7 @@ export const STRINGS = {
     'error.saveFirst': 'Simpan dokumen ini dulu',
     'error.searchEmpty': 'Ketik sesuatu untuk dicari',
     'error.trash': 'File tidak bisa dipindahkan ke Recycle Bin',
+    'error.unsure': 'Halaman ini tidak ditemukan, tetapi folder ini terlalu besar untuk memeriksa semua file',
 
     'callout.note': 'Catatan',
     'callout.tip': 'Tips',

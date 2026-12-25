@@ -87,7 +87,7 @@ impl<'a> Checker<'a> {
         let mut report = Report::default();
         for link in markdown::scan(source) {
             let reason = match self.verdict(path, &link, &own) {
-                Verdict::External => {
+                Verdict::Unchecked => {
                     report.external += 1;
                     continue;
                 }
@@ -126,12 +126,14 @@ impl<'a> Checker<'a> {
             } else {
                 match self.pages.find(path, name) {
                     Some(p) => (Some(p.to_path_buf()), anchor),
-                    None => return Verdict::Broken(missing),
+                    None if self.pages.complete() => return Verdict::Broken(missing),
+                    // It can be in a part of the folder that wasn't looked at.
+                    None => return Verdict::Unchecked,
                 }
             }
         } else {
             match target_of(&link.dest, path) {
-                Target::External => return Verdict::External,
+                Target::External => return Verdict::Unchecked,
                 Target::Anchor(a) if a.is_empty() && link.dest.is_empty() => {
                     return Verdict::Broken(Reason::EmptyLink)
                 }
@@ -174,7 +176,7 @@ impl<'a> Checker<'a> {
 }
 
 enum Verdict {
-    External,
+    Unchecked,
     Fine,
     Broken(Reason),
 }
@@ -186,7 +188,7 @@ pub fn check_folder(
     on_file: &mut dyn FnMut(FileReport),
 ) -> Summary {
     let (files, mut stopped) = walk::markdown_files(root, Default::default(), cancel);
-    let pages = Pages::new(root, &files);
+    let pages = Pages::new(root, &files, stopped.is_none());
     let mut checker = Checker::new(root, &pages);
     let mut sum = Summary::default();
     for path in &files {
@@ -222,7 +224,7 @@ mod tests {
     fn check(d: &TestDir, rel: &str, src: &str) -> Vec<(Reason, String)> {
         let go = AtomicBool::new(false);
         let (files, _) = walk::markdown_files(d.path(), Default::default(), &go);
-        let pages = Pages::new(d.path(), &files);
+        let pages = Pages::new(d.path(), &files, true);
         let mut c = Checker::new(d.path(), &pages);
         let r = c.check(&d.path().join(rel), src);
         r.problems.into_iter().map(|p| (p.reason, p.dest)).collect()
@@ -255,6 +257,22 @@ mod tests {
         assert_eq!(
             check(&d, "a.md", src),
             want.map(|(r, s)| (r, s.to_string()))
+        );
+    }
+
+    #[test]
+    fn a_page_is_not_missing_when_not_every_file_is_known() {
+        let d = TestDir::new();
+        let path = d.path().join("a.md");
+        let report = |complete| {
+            let pages = Pages::new(d.path(), &[], complete);
+            Checker::new(d.path(), &pages).check(&path, "[[Page]] [a](no.md)")
+        };
+        assert_eq!((report(true).problems.len(), report(true).external), (2, 0));
+        assert_eq!(report(false).problems[0].dest, "no.md");
+        assert_eq!(
+            (report(false).problems.len(), report(false).external),
+            (1, 1)
         );
     }
 

@@ -13,7 +13,7 @@ use noumark_core::check::{self, Checker, FileReport, Report};
 use noumark_core::drafts::{Draft, DraftInfo, Drafts};
 use noumark_core::files::{self, Renamed};
 use noumark_core::history::{self, History, Keep, Policy, Saved, Version};
-use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
+use noumark_core::index::{self, Affected, Backlink};
 use noumark_core::jobs::Jobs;
 use noumark_core::paths::percent_decode;
 use noumark_core::probe::Probe;
@@ -218,16 +218,26 @@ pub async fn check_document(
 
 // ───────── wiki links and backlinks ─────────
 
+#[derive(Serialize)]
+pub struct Backlinks {
+    links: Vec<Backlink>,
+    /// False when some files of the folder were not looked at.
+    complete: bool,
+}
+
 #[tauri::command]
-pub async fn backlinks(app: AppHandle, root: String, path: String) -> Res<Vec<Backlink>> {
+pub async fn backlinks(app: AppHandle, root: String, path: String) -> Res<Backlinks> {
     run(app, move |f| {
-        f.index
-            .read(Path::new(&root), |index| index.backlinks(Path::new(&path)))
+        f.index.read(Path::new(&root), |index| Backlinks {
+            links: index.backlinks(Path::new(&path)),
+            complete: index.complete(),
+        })
     })
     .await
 }
 
-/// The file a `[[page]]` in `from` leads to.
+/// The file a `[[page]]` in `from` leads to. Null: there is no such page. When
+/// that isn't sure, because the folder is too large, it is an error.
 #[tauri::command]
 pub async fn resolve_wiki(
     app: AppHandle,
@@ -236,12 +246,8 @@ pub async fn resolve_wiki(
     page: String,
 ) -> Res<Option<String>> {
     run(app, move |f| {
-        let (name, _) = index::split_wiki(&page);
-        let find = |index: &LinkIndex| {
-            let found = index.pages().find(Path::new(&from), name);
-            found.map(|p| text(p.to_path_buf()))
-        };
-        f.index.read(Path::new(&root), find)
+        let find = |index: &index::LinkIndex| index.page(Path::new(&from), &page);
+        Ok(f.index.read(Path::new(&root), find)??.map(text))
     })
     .await
 }
@@ -284,7 +290,8 @@ pub async fn paths_exist(app: AppHandle, paths: Vec<String>) -> Res<Vec<Option<b
 #[derive(Serialize)]
 pub struct RenamePreview {
     path: String,
-    links: Vec<FileCount>,
+    #[serde(flatten)]
+    affected: Affected,
 }
 
 /// What renaming a file or folder would do: the new path and the files with
@@ -301,9 +308,7 @@ pub async fn rename_preview(
         let root = Path::new(&root);
         let target = files::rename_target(path, &name, root)?;
         Ok(RenamePreview {
-            links: f
-                .index
-                .read(root, |index| index.links_to_update(path, &target))?,
+            affected: f.index.read(root, |index| index.affected(path, &target))?,
             path: text(target),
         })
     })

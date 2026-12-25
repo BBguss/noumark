@@ -35,7 +35,7 @@ async function readBacklinks() {
   if (back.path !== path) back = { path, list: null, error: null };
   paintBack();
   if (!root || !path) return;
-  const [list, error] = await links.backlinks(root, path).then((l) => [l, null], (e) => [null, errorText(e)]);
+  const [list, error] = await links.backlinks(root, path).then((found) => [found.links, null], (e) => [null, errorText(e)]);
   if (state.path !== path) return;
   back = { path, list, error };
   paintBack();

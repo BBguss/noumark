@@ -7,8 +7,10 @@ const files = { [A]: '# A\n\n[gone](plans/gone.md) and [[New page]]\n', [B]: 'x\
 const problem = (o) => ({ kind: 'link', reason: 'missingFile', text: 'x', line: 2, column: 7, length: 4, ...o });
 
 const commands = {
-  backlinks: ({ path }) =>
-    path === A ? [{ path: B, rel: 'b.md', line: 2, kind: 'link', context: 'See [the <i>start</i>](a.md).', text: 'the <i>start</i>' }] : [],
+  backlinks: ({ path }) => ({
+    links: path === A ? [{ path: B, rel: 'b.md', line: 2, kind: 'link', context: 'See [the <i>start</i>](a.md).', text: 'the <i>start</i>' }] : [],
+    complete: true,
+  }),
   check_folder({ onFile }, disk, send) {
     const problems = [
       problem({ dest: 'plans/gone.md' }),

@@ -27,6 +27,7 @@ pub const SAVE_FIRST: &str = "saveFirst";
 pub const SEARCH_EMPTY: &str = "searchEmpty";
 pub const TOO_LARGE: &str = "tooLarge";
 pub const TRASH: &str = "trash";
+pub const UNSURE: &str = "unsure";
 
 /// A save failed, but the complete new text is in the file `copy`.
 #[derive(Debug)]

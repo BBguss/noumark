@@ -152,7 +152,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
     },
     rename_preview: ({ path: p, name }) => {
       if (disk.has(renamed(p, name))) throw 'exists';
-      return { path: renamed(p, name), links: [] };
+      return { path: renamed(p, name), links: [], complete: true, unchecked: [] };
     },
     rename_file({ path: p, name }) {
       const to = renamed(p, name);
@@ -178,7 +178,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
       }
       return { files: disk.size, filesWithMatches: sent, matches, skippedBinary: 0, skippedLarge: 0, stopped: null };
     },
-    backlinks: () => [],
+    backlinks: () => ({ links: [], complete: true }),
     check_folder: () => ({ files: 0, checked: 0, external: 0, problems: 0, stopped: null }),
     cancel_job: () => true,
     draft_save: ({ draft }) => void drafts.set(draft.id, { ...draft, savedAt: 1 }),

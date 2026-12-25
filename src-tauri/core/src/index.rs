@@ -25,10 +25,16 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 pub struct Pages {
     root: PathBuf,
     by_name: HashMap<String, Vec<PathBuf>>,
+    complete: bool,
 }
 
 impl Pages {
-    pub fn new<'a>(root: &Path, files: impl IntoIterator<Item = &'a PathBuf>) -> Self {
+    /// `complete` tells whether `files` are all Markdown files of the folder.
+    pub fn new<'a>(
+        root: &Path,
+        files: impl IntoIterator<Item = &'a PathBuf>,
+        complete: bool,
+    ) -> Self {
         let mut by_name: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for f in files {
             by_name.entry(page_name(f)).or_default().push(f.clone());
@@ -40,7 +46,13 @@ impl Pages {
         Self {
             root: root.to_path_buf(),
             by_name,
+            complete,
         }
+    }
+
+    /// Whether a page that isn't found doesn't exist.
+    pub fn complete(&self) -> bool {
+        self.complete
     }
 
     /// `name` is the part of `[[name#heading|text]]` before "#".
@@ -97,6 +109,8 @@ struct Entry {
     modified: Option<SystemTime>,
     len: u64,
     links: Vec<(Link, String)>,
+    /// Too large, or refused: what it links to is not known.
+    unread: bool,
 }
 
 /// All links in the Markdown files of a folder. `refresh` only reads files that
@@ -107,6 +121,7 @@ pub struct LinkIndex {
     limits: Limits,
     files: BTreeMap<PathBuf, Entry>,
     pages: Pages,
+    stopped: Option<Stop>,
 }
 
 #[derive(Serialize, Debug, PartialEq, Clone)]
@@ -128,6 +143,22 @@ pub struct FileCount {
     pub path: String,
     pub rel: String,
     pub links: usize,
+}
+
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct FileRef {
+    pub path: String,
+    pub rel: String,
+}
+
+/// What a rename means for the links in the folder.
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct Affected {
+    pub links: Vec<FileCount>,
+    /// False when the folder is so large that some files were not looked at.
+    pub complete: bool,
+    /// Files that are too large or can't be read. They may have such links too.
+    pub unchecked: Vec<FileRef>,
 }
 
 fn context(src: &str, starts: &[usize], line: usize) -> String {
@@ -158,7 +189,7 @@ impl LinkIndex {
         if stop == Some(Stop::Cancelled) {
             return stop;
         }
-        let mut stopped = stop;
+        self.stopped = stop;
         let started = Instant::now();
         let mut old = std::mem::take(&mut self.files);
         for path in files {
@@ -169,7 +200,7 @@ impl LinkIndex {
             }
             let known = old.remove(&path);
             if started.elapsed() >= self.limits.read {
-                stopped = stopped.or(Some(Stop::TimeLimit));
+                self.stopped = self.stopped.or(Some(Stop::TimeLimit));
                 self.files.insert(path, known.unwrap_or_default());
                 continue;
             }
@@ -184,14 +215,30 @@ impl LinkIndex {
                     Entry {
                         modified: modified.filter(|_| links.is_some() || len > MAX_BYTES),
                         len,
+                        unread: links.is_none(),
                         links: links.unwrap_or_default(),
                     }
                 }
             };
             self.files.insert(path, entry);
         }
-        self.pages = Pages::new(root, self.files.keys());
-        stopped
+        self.pages = Pages::new(root, self.files.keys(), stop.is_none());
+        self.stopped
+    }
+
+    /// Whether every link of the folder is known.
+    pub fn complete(&self) -> bool {
+        self.stopped.is_none() && !self.files.values().any(|e| e.unread)
+    }
+
+    /// The page a wiki link in `from` leads to. An error when there is none
+    /// that is known, but one could exist.
+    pub fn page(&self, from: &Path, dest: &str) -> Result<Option<PathBuf>, String> {
+        let found = self.pages.find(from, split_wiki(dest).0);
+        if found.is_none() && !self.pages.complete() {
+            return Err(error::UNSURE.into());
+        }
+        Ok(found.map(Path::to_path_buf))
     }
 
     /// Where a link in `from` leads, if it leads to a file.
@@ -224,6 +271,24 @@ impl LinkIndex {
             }
         }
         out
+    }
+
+    /// What the user should know before `old` becomes `new`.
+    pub fn affected(&self, old: &Path, new: &Path) -> Affected {
+        let own = path_key(old);
+        let unread = self.files.iter().filter(|(_, e)| e.unread);
+        Affected {
+            links: self.links_to_update(old, new),
+            complete: self.stopped.is_none(),
+            unchecked: unread
+                // A file with a new name still finds everything it links to.
+                .filter(|(path, _)| path_key(path) != own)
+                .map(|(path, _)| FileRef {
+                    path: path.to_string_lossy().into_owned(),
+                    rel: walk::rel(&self.root, path),
+                })
+                .collect(),
+        }
     }
 
     /// The files with links that have to change when `old` becomes `new`, and
@@ -380,7 +445,7 @@ impl<'a> Rename<'a> {
         let place = |p: &PathBuf| moved(p, &old, &new).unwrap_or_else(|| p.clone());
         let files = index.files.keys().map(place).filter(|p| is_markdown(p));
         let files: Vec<PathBuf> = files.collect();
-        let pages = Pages::new(&index.root, &files);
+        let pages = Pages::new(&index.root, &files, index.pages.complete());
         Self {
             index,
             old,
@@ -693,6 +758,80 @@ mod tests {
     }
 
     #[test]
+    fn an_index_with_missing_files_says_so() {
+        let d = TestDir::new();
+        let old = d.file("old.md", "");
+        d.file("a.md", "[x](old.md)");
+        d.file("sub/far.md", "[x](../old.md)");
+        let new = d.path().join("new.md");
+        let ix = index(&d);
+        assert!(ix.complete() && ix.affected(&old, &new).complete);
+        assert_eq!(ix.page(&old, "gone#x"), Ok(None));
+
+        let mut ix = LinkIndex::default();
+        ix.limits.walk.max_files = 2;
+        let go = AtomicBool::new(false);
+        assert_eq!(ix.refresh(d.path(), &go), Some(Stop::FileLimit));
+        let affected = ix.affected(&old, &new);
+        assert_eq!((affected.links.len(), affected.complete), (1, false));
+        assert!(!ix.complete());
+        assert_eq!(ix.page(&old, "a#x"), Ok(Some(d.path().join("a.md"))));
+        assert_eq!(ix.page(&old, "far"), Err(error::UNSURE.into()));
+
+        // No time to read: the pages are known, the links come next time.
+        let mut ix = LinkIndex::default();
+        ix.limits.read = Duration::ZERO;
+        assert_eq!(ix.refresh(d.path(), &go), Some(Stop::TimeLimit));
+        assert!(!ix.affected(&old, &new).complete);
+        assert_eq!(ix.page(&old, "gone"), Ok(None));
+        ix.limits = Limits::default();
+        assert_eq!(ix.refresh(d.path(), &go), None);
+        assert_eq!(ix.affected(&old, &new).links.len(), 2);
+    }
+
+    #[test]
+    fn files_that_are_too_large_are_named_before_a_rename() {
+        let d = TestDir::new();
+        let old = d.file("old.md", "");
+        let big = "x".repeat(MAX_BYTES as usize + 1);
+        let path = d.file("sub/big.md", format!("[x](../old.md)\n{big}"));
+        d.file("binary.md", b"\0\x01");
+        let mut ix = index(&d);
+        assert!(!ix.complete());
+        let affected = ix.affected(&old, &d.path().join("new.md"));
+        assert_eq!((affected.links.len(), affected.complete), (0, true));
+        assert_eq!(affected.unchecked.len(), 1);
+        assert_eq!(affected.unchecked[0].rel, "sub/big.md");
+        let same = ix.affected(&path, &d.path().join("sub/other.md"));
+        assert_eq!(same.unchecked, []);
+
+        d.file("sub/big.md", "[x](../old.md)");
+        assert_eq!(ix.refresh(d.path(), &AtomicBool::new(false)), None);
+        assert!(ix.complete());
+        assert_eq!(ix.backlinks(&old).len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_tried_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TestDir::new();
+        let old = d.file("old.md", "");
+        let a = d.file("a.md", "[x](old.md)");
+        let mode = |mode| fs::set_permissions(&a, fs::Permissions::from_mode(mode)).unwrap();
+        mode(0);
+        if fs::read(&a).is_ok() {
+            return; // this user may read any file
+        }
+        let mut ix = index(&d);
+        let affected = ix.affected(&old, &d.path().join("new.md"));
+        assert_eq!(affected.unchecked[0].rel, "a.md");
+        mode(0o644);
+        ix.refresh(d.path(), &AtomicBool::new(false));
+        assert_eq!(ix.backlinks(&old).len(), 1);
+    }
+
+    #[test]
     fn work_on_a_folder_that_was_left_ends_and_holds_up_nobody() {
         let (a, b) = (TestDir::new(), TestDir::new());
         a.file("a.md", "");
@@ -729,25 +868,6 @@ mod tests {
         assert_eq!(current.change(d.path(), files), Ok(2));
         d.file("c.md", "");
         assert_eq!(folder.refreshed(asked).unwrap().index.files.len(), 3);
-    }
-
-    #[test]
-    fn a_refresh_without_time_to_read_is_finished_by_the_next_one() {
-        let d = TestDir::new();
-        let t = d.file("t.md", "");
-        d.file("a.md", "[t](t.md)");
-        let mut ix = LinkIndex::default();
-        ix.limits.read = Duration::ZERO;
-        let go = AtomicBool::new(false);
-        assert_eq!(ix.refresh(d.path(), &go), Some(Stop::TimeLimit));
-        assert_eq!(
-            ix.pages().find(&t, "a"),
-            Some(d.path().join("a.md").as_path())
-        );
-        assert!(ix.backlinks(&t).is_empty());
-        ix.limits = Limits::default();
-        assert_eq!(ix.refresh(d.path(), &go), None);
-        assert_eq!(ix.backlinks(&t).len(), 1);
     }
 
     #[test]
