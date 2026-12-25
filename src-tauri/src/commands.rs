@@ -346,7 +346,7 @@ pub async fn rebase_links(
 
 /// Binary data travels as the raw request body, with percent-encoded text in
 /// headers, because a JSON array of numbers is several times larger.
-fn raw(request: &Request<'_>, headers: [&str; 2]) -> Res<(Vec<u8>, [String; 2])> {
+fn raw<const N: usize>(request: &Request<'_>, headers: [&str; N]) -> Res<(Vec<u8>, [String; N])> {
     let bytes = match request.body() {
         InvokeBody::Raw(b) => b.clone(),
         // Used when the custom protocol for commands is not available.
@@ -359,21 +359,27 @@ fn raw(request: &Request<'_>, headers: [&str; 2]) -> Res<(Vec<u8>, [String; 2])>
     Ok((bytes, headers.map(header)))
 }
 
-/// Body: the image. Headers: `x-document` (path) and `x-name` (file name).
+/// Body: the image. Headers: `x-document` (path), `x-folder` (where to put it,
+/// relative to the document) and `x-name` (file name).
 #[tauri::command]
 pub async fn save_image(app: AppHandle, request: Request<'_>) -> Res<assets::Saved> {
-    let (bytes, [document, name]) = raw(&request, ["x-document", "x-name"])?;
+    let (bytes, [document, folder, name]) = raw(&request, ["x-document", "x-folder", "x-name"])?;
     run(app, move |_| {
-        assets::save_image(Path::new(&document), &name, &bytes)
+        assets::save_image(Path::new(&document), &folder, &name, &bytes)
     })
     .await
 }
 
 /// Links an image file that was dropped or picked, copying it when needed.
 #[tauri::command]
-pub async fn add_image(app: AppHandle, document: String, source: String) -> Res<assets::Saved> {
+pub async fn add_image(
+    app: AppHandle,
+    document: String,
+    folder: String,
+    source: String,
+) -> Res<assets::Saved> {
     run(app, move |_| {
-        assets::add_image(Path::new(&document), Path::new(&source))
+        assets::add_image(Path::new(&document), &folder, Path::new(&source))
     })
     .await
 }
@@ -389,7 +395,7 @@ pub async fn image_data(app: AppHandle, path: String) -> Res<String> {
 /// Body: the image. Header: `x-path`.
 #[tauri::command]
 pub async fn save_png(app: AppHandle, request: Request<'_>) -> Res<()> {
-    let (bytes, [path, _]) = raw(&request, ["x-path", ""])?;
+    let (bytes, [path]) = raw(&request, ["x-path"])?;
     run(app, move |_| {
         let path = PathBuf::from(path);
         let is_png = path

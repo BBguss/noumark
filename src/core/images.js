@@ -1,6 +1,7 @@
 // Pictures that are pasted or dropped into a document: the file is stored next
-// to it, in "assets", and the Markdown for it is returned.
+// to it, in the folder the user chose, and the Markdown for it is returned.
 
+import { prefs } from '../prefs.js';
 import { images } from './api.js';
 
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
@@ -38,7 +39,9 @@ export async function insertImages(document, items, now = new Date()) {
     const fromDisk = typeof item === 'string';
     const name = fromDisk ? item.split(/[\\/]/).pop() : imageName(item, now);
     try {
-      const { link } = fromDisk ? await images.add(document, item) : await images.save(document, name, new Uint8Array(await item.arrayBuffer()));
+      const { link } = fromDisk
+        ? await images.add(document, prefs.imageFolder, item)
+        : await images.save(document, prefs.imageFolder, name, new Uint8Array(await item.arrayBuffer()));
       // The time a picture was pasted doesn't describe it.
       const alt = fromDisk || name === (item.name ?? '').replace(/\.[^.]*$/, '').trim() ? name.replace(/\.[^.]*$/, '') : '';
       lines.push(imageMarkdown(link, alt));

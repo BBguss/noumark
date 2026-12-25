@@ -44,11 +44,11 @@ test('commands get their arguments by name', async () => {
 
 test('image bytes travel raw, with their names in ASCII headers', async () => {
   const bytes = new Uint8Array([1, 2, 3]);
-  await images.save('C:\\catatan é\\a.md', 'foto 1', bytes);
+  await images.save('C:\\catatan é\\a.md', 'gambar é', 'foto 1', bytes);
   expect(calls[0].cmd).toBe('save_image');
   expect(calls[0].args).toBe(bytes);
   const { headers } = calls[0].options;
-  expect(headers).toEqual({ 'x-document': 'C%3A%5Ccatatan%20%C3%A9%5Ca.md', 'x-name': 'foto%201' });
+  expect(headers).toEqual({ 'x-document': 'C%3A%5Ccatatan%20%C3%A9%5Ca.md', 'x-folder': 'gambar%20%C3%A9', 'x-name': 'foto%201' });
 });
 
 test('a cancelled search reports nothing more', async () => {

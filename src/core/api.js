@@ -54,9 +54,13 @@ const raw = (cmd, bytes, headers) =>
   invoke(cmd, bytes, { headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, encodeURIComponent(v)])) });
 
 export const images = {
-  /** Saves image bytes next to the document: { path, link, created }. */
-  save: (document, name, bytes) => raw('save_image', bytes, { 'x-document': document, 'x-name': name }),
-  add: (document, source) => invoke('add_image', { document, source }),
+  /**
+   * Saves image bytes in `folder` next to the document: { path, link, created }.
+   * An empty folder name means the document's own folder.
+   */
+  save: (document, folder, name, bytes) => raw('save_image', bytes, { 'x-document': document, 'x-folder': folder, 'x-name': name }),
+  /** Links a picture that is on disk; one from elsewhere is copied to `folder`. */
+  add: (document, folder, source) => invoke('add_image', { document, folder, source }),
   dataUri: (path) => invoke('image_data', { path }),
   savePng: (path, bytes) => raw('save_png', bytes, { 'x-path': path }),
 };
