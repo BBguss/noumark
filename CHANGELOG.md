@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A File menu on the logo in the title bar.
 - GitHub callouts: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]`.
 - Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
-- Every save keeps a version of the document on your computer, for up to 30 days and 200 MB.
+- Every save keeps a version of the document on your computer: 50 for each file and for 30 days, unless you change that in the settings, and 200 MB at most.
 - A Recent section in the sidebar and on the start screen: pinned files on top, the others by day, with actions to pin, remove and clear. Files that are gone are marked and can be looked for. The command palette lists recent files first.
 - The files in the sidebar have a menu: new file, new folder, rename (`F2`) and move to the Recycle Bin (`Del`). Folders can be renamed too. When a new name would break links, Noumark offers to update them.
 - Search in the whole folder (`Ctrl+Shift+F`), in the sidebar. A click on a result opens the file at that line.
@@ -40,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Files opened from Explorer or dropped on the window open in a tab of their own; several files can be dropped or picked at once.
 - Small text has more contrast in all light themes.
 - Spelling is checked while editing.
+- The settings have three pages: Look, Editing and General. New in them: spelling, the folder for pasted pictures, how many versions are kept and for how long, deleting all versions, and looking for a new version right now.
+- The question about a file that another program changed explains each choice and can show the differences. The text you don't choose stays in the version history.
 
 ### Security
 

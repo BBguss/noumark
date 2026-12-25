@@ -11,8 +11,11 @@ let queue = Promise.resolve();
  * for "decide later" (Esc), or whatever `later` calls it.
  * @param {{title: string, text: string, buttons: [id: string, label: string][], later?: string}} question
  */
-export function ask(question) {
-  queue = queue.then(() => show(question));
+export const ask = (question) => inTurn(() => show(question));
+
+/** One question at a time. `open` shows it and resolves to the answer. */
+export function inTurn(open) {
+  queue = queue.then(open, open);
   return queue;
 }
 

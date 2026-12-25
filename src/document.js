@@ -348,11 +348,9 @@ async function resolveConflict(disk) {
     return isDirty() ? write() : (setSaveState('saved'), true);
   }
 
-  const choice = await ask({
-    title: t('conflict.title', { name: basename(state.path) }),
-    text: t('conflict.text'),
-    buttons: [['mine', t('conflict.mine')], ['disk', t('conflict.disk')], ['copy', t('conflict.copy')]],
-  });
+  const { askConflict } = await import('./conflict.js');
+  const name = basename(state.path);
+  const choice = await askConflict({ name, copy: name.replace(/(\.[^.]*)?$/, (ext) => ` (${t('conflict.copyLabel')})${ext}`), mine: state.source, disk: theirs });
   if (choice === 'mine') {
     takeOver({ ...disk, readOnly: null }, state.source);
     return write();
@@ -369,6 +367,7 @@ async function resolveConflict(disk) {
   }
   if (choice === null) return pause();
   const mine = state.source;
+  if (choice === 'disk') history.save(state.path, mine, state.lastWritten, true).catch(console.error);
   update(disk);
   state.undo.push(mine); // Ctrl+Z brings it back
   setSaveState(disk.readOnly ? 'readonly' : '');

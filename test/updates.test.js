@@ -18,6 +18,12 @@ afterEach(() => (globalThis.fetch = fetch));
 const boot = (prefs, commands) => bootApp({ prefs, commands: { 'plugin:app|version': () => '0.2.0', ...commands } });
 const notice = (app) => (app.$('#st-update').hidden ? null : app.$('#st-update').textContent);
 
+const general = async (app) => {
+  app.key(',', { ctrlKey: true });
+  await until(() => app.$('[data-page="general"]'));
+  app.$('[data-page="general"]').click();
+};
+
 test('nothing is requested unless the user turned it on', async () => {
   const app = await boot();
   await tick(20);
@@ -67,7 +73,7 @@ test('no notice for the same version, a strange answer or no connection', async 
 
 test('the switch in the settings asks at once, and says what came of it', async () => {
   const app = await boot();
-  app.key(',', { ctrlKey: true });
+  await general(app);
   const flip = () => app.$('[data-check="updates"]').click();
   flip();
   await until(() => notice(app));
@@ -81,6 +87,17 @@ test('the switch in the settings asks at once, and says what came of it', async 
   flip();
   await until(() => app.$('#toast').textContent.includes('Could not'));
   expect(app.$('[data-check="updates"]').checked).toBe(true);
+});
+
+test('"Check now" asks once, and leaves the daily check off', async () => {
+  const app = await boot();
+  await general(app);
+  expect(app.$('.about').textContent).toContain('0.2.0');
+  app.$('[data-do="check"]').click();
+  await until(() => notice(app));
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  expect(app.$('[data-check="updates"]').checked).toBe(false);
+  expect(JSON.parse(localStorage.getItem('noumark.updates'))).not.toBe(true);
 });
 
 test('versions are compared by number', async () => {

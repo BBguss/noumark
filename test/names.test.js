@@ -14,6 +14,7 @@ test('headings named like parts of the app leave the app working', async () => {
   expect([...app.$('#toc').children].map((a) => a.textContent)).toEqual(NAMES);
   expect(app.$('#toc').closest('#doc')).toBeNull();
   app.key(',', { ctrlKey: true });
+  await until(() => app.$('.set-head'));
   expect(app.$('.set-head').closest('#doc')).toBeNull();
   expect(app.$('#settings').hidden).toBe(false);
   app.key('z', { ctrlKey: true });

@@ -17,7 +17,9 @@ test('starts in the stored language and switches without losing the document', a
   expect(app.$('#btn-mode').title).toBe('Edit sumber (Ctrl+E)');
   expect(app.$('#st-words').textContent).toBe('1 kata');
   app.$('#btn-settings').click();
+  await until(() => app.$('.set-head'));
   expect(app.$('.set-head').textContent).toContain('Pengaturan');
+  app.$('[data-page="general"]').click();
   app.$('[data-set="lang"][data-val="en"]').click();
   expect(app.$('.set-head').textContent).toContain('Settings');
   expect(app.$('#st-words').textContent).toBe('1 words');

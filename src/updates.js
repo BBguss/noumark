@@ -30,11 +30,17 @@ async function latestVersion() {
   return version.join('.');
 }
 
-/** Asks at most once a day, or right away (`now`) and then also says when there is nothing new. */
+let turn = 0;
+
+/**
+ * Asks at most once a day, and only if the user turned it on. With `now` it asks
+ * right away, whatever the setting is, and also says when there is nothing new.
+ */
 export async function checkForUpdate({ now = false } = {}) {
+  const mine = ++turn;
   const notice = $('#st-update');
   notice.hidden = true;
-  if (!prefs.updates) return;
+  if (!prefs.updates && !now) return;
   let known = store.get('update', { at: 0, version: '' });
   let failed = false;
   if (now || Math.abs(Date.now() - known.at) > DAY) {
@@ -46,7 +52,7 @@ export async function checkForUpdate({ now = false } = {}) {
     }
   }
   const found = isNewer(known.version, await getVersion());
-  if (!prefs.updates) return; // turned off in the meantime
+  if (mine !== turn) return; // asked again, or turned off, in the meantime
   notice.hidden = !found;
   notice.textContent = t('update.available', { version: known.version });
   if (now && failed) toast(t('update.failed'));

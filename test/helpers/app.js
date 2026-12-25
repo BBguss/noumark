@@ -101,6 +101,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
   const core = {
     take_pending: () => (open ? [open] : []),
     set_background: () => null,
+    'plugin:app|version': () => '0.2.0',
     read_document: ({ path: p }) => {
       if (!disk.has(p)) throw 'file not found';
       return read(p);

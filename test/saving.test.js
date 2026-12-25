@@ -13,7 +13,8 @@ const edit = (app, value) => {
 const save = (app) => app.key('s', { ctrlKey: true });
 const saveState = (app) => app.$('#save-state').dataset.state;
 const question = (app) => until(() => !app.$('#ask').hidden, 'a question');
-const answer = (app, id) => app.$(`#ask [data-choice="${id}"]`).click();
+const answer = (app, id) => app.$(`:is(#ask, .conflict) [data-choice="${id}"]`).click();
+const dialog = (app) => until(() => app.$('.conflict'), 'the dialog');
 
 describe('a file keeps its format', () => {
   test('mixed line endings and encoding', async () => {
@@ -66,7 +67,7 @@ describe('another program changes the file during an edit', () => {
     edit(app, TEXT.replace('one', 'mine'));
     app.disk.set(DOC, TEXT.replace('one', 'theirs'));
     save(app);
-    await question(app);
+    await dialog(app);
     expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'theirs'));
     return app;
   };
@@ -96,11 +97,41 @@ describe('another program changes the file during an edit', () => {
     expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'theirs'));
   });
 
+  test('the text that is not used stays in the version history', async () => {
+    for (const [id, lost] of [['mine', 'theirs'], ['disk', 'mine']]) {
+      const app = await conflict();
+      const before = app.called('history_save').length;
+      answer(app, id);
+      const stored = () => app.called('history_save').slice(before).flatMap((v) => [v.content, v.before]);
+      await until(() => stored().includes(TEXT.replace('one', lost)), `a version with "${lost}"`);
+    }
+  });
+
+  test('the dialog shows the differences as text', async () => {
+    const app = await boot('one\n\nsame\n');
+    edit(app, '<img src=x> mine\n\nsame\n');
+    app.disk.set(DOC, 'theirs\n\nsame\n');
+    save(app);
+    await dialog(app);
+    expect(app.$('.conflict').textContent).toContain('a (my version).md');
+    const link = app.$('.conflict [data-do="differences"]');
+    link.click();
+    expect(link.getAttribute('aria-expanded')).toBe('true');
+    expect(app.$('.conflict .diff-row.del code').textContent).toBe('theirs');
+    expect(app.$('.conflict .diff-row.add code').textContent).toBe('<img src=x> mine');
+    expect(app.$('.conflict img')).toBeNull();
+    link.click();
+    expect(app.$('.conflict .diff')).toBeNull();
+    app.$('.conflict [data-do="later"]').click();
+    await until(() => saveState(app) === 'paused');
+  });
+
   test('same lines: decide later keeps the text and stops autosave', async () => {
     const app = await conflict();
     app.key('Enter');
-    expect(app.$('#ask').hidden).toBe(false);
+    expect(app.$('.conflict')).toBeTruthy();
     app.key('Escape');
+    expect(app.$('.conflict')).toBeNull();
     await until(() => saveState(app) === 'paused');
     const saves = app.called('save_document').length;
     app.type(app.$('#source'), app.$('#source').value + 'more\n');
@@ -108,7 +139,7 @@ describe('another program changes the file during an edit', () => {
     expect(app.called('save_document')).toHaveLength(saves);
     expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'theirs'));
     save(app);
-    await question(app);
+    await dialog(app);
     answer(app, 'mine');
     await until(() => app.onDisk(DOC) === TEXT.replace('one', 'mine') + 'more\n');
   });

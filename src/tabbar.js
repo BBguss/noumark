@@ -145,7 +145,7 @@ function fileMenu() {
     { icon: 'globe', label: t('file.exportHtml'), off: none, run: () => openExport('html') },
     '|',
     { icon: 'folder', label: t('file.reveal'), off: !path, run: () => reveal(path) },
-    { icon: 'settings', label: t('settings.title'), key: 'Ctrl ,', run: openSettings },
+    { icon: 'settings', label: t('settings.title'), key: 'Ctrl ,', run: () => openSettings() },
   ];
 }
 

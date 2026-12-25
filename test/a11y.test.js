@@ -8,7 +8,7 @@ import { bootApp, until } from './helpers/app.js';
 
 const DOC = 'C:\\notes\\a.md';
 const FILES = { [DOC]: '# One\n\n- [ ] first `x`\n- [ ] second\n\n## Two\n', 'C:\\notes\\b.md': 'b\n', 'C:\\notes\\sub\\c.md': 'c\n', 'C:\\notes\\sub\\d.md': 'd\n' };
-const css = fs.readFileSync(path.join(import.meta.dirname, '../src/style.css'), 'utf8');
+const css = ['style.css', 'panel.css'].map((f) => fs.readFileSync(path.join(import.meta.dirname, '../src', f), 'utf8')).join('\n');
 
 const boot = async (o) => {
   const app = await bootApp({ files: FILES, open: DOC, ...o });
@@ -114,7 +114,7 @@ test('settings and find take the focus and give it back', async () => {
   const app = await boot();
   app.$('#btn-settings').focus();
   press(app, ',', { ctrlKey: true });
-  expect(document.activeElement.closest('.settings-card')).toBeTruthy();
+  await until(() => document.activeElement.closest('.settings-card'));
   expect(app.$('[data-set="theme"][data-val="system"]').getAttribute('aria-pressed')).toBe('true');
   press(app, 'Escape');
   expect(document.activeElement.id).toBe('btn-settings');
@@ -159,6 +159,7 @@ describe('styles', () => {
     app.key('e', { ctrlKey: true });
     expect([shows(app.$('#side-filter')), shows(app.$('#toc')), shows(app.$('#source'))]).toEqual([false, false, true]);
     app.key(',', { ctrlKey: true });
+    await until(() => app.$('[data-check="sidebar"]'));
     expect(shows(app.$('[data-check="sidebar"]'))).toBe(true);
   });
 

@@ -2,6 +2,7 @@
 // be moved. The Tab key stays inside; Esc and a press next to it close it.
 
 import { $, borrowFocus } from './dom.js';
+import './panel.css';
 import './modal.css';
 
 const STOPS = 'button:not(:disabled), input:not(:disabled), [tabindex="0"]';

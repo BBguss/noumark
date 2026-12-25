@@ -50,7 +50,7 @@ const commands = () => [
   { title: t('search.placeholder'), key: 'Ctrl Shift F', icon: 'search', run: searchSide },
   { title: t('cmd.links'), icon: 'link', run: () => showSide('links') },
   { title: t('cmd.toc'), icon: 'list', run: updateToc },
-  { title: t('cmd.settings'), key: 'Ctrl ,', icon: 'settings', run: openSettings },
+  { title: t('cmd.settings'), key: 'Ctrl ,', icon: 'settings', run: () => openSettings() },
   { title: t('cmd.width'), icon: 'width', run: cycleWidth },
   { title: t('cmd.wider'), key: 'Ctrl ]', icon: 'width', run: () => stepWidth(1) },
   { title: t('cmd.narrower'), key: 'Ctrl [', icon: 'width', run: () => stepWidth(-1) },

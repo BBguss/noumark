@@ -41,7 +41,7 @@ function build() {
   side.addEventListener('click', (e) => {
     const row = e.target.closest('.ver[data-id]');
     if (row) choose(row.dataset.id);
-    else if (e.target.closest('[data-do="settings"]')) openSettings();
+    else if (e.target.closest('[data-do="settings"]')) openSettings('editing');
   });
   rowKeys(side, '.ver[data-id]');
 }

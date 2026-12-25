@@ -255,7 +255,7 @@ test('text left behind by a crash comes back as a draft, never into the file by 
   expect(app.onDisk(A)).toBe('# A by someone else\n');
   expect(app.$('#save-state').dataset.state).toBe('paused');
   app.key('s', { ctrlKey: true });
-  await until(() => !app.$('#ask').hidden, 'a question');
+  await until(() => app.$('.conflict'), 'a question');
 });
 
 test('0.1.0 kept a list of recent files and no tabs: both are fine', async () => {
