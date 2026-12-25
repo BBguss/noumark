@@ -7,6 +7,7 @@ pub mod check;
 pub mod drafts;
 pub mod error;
 pub mod fsutil;
+pub mod history;
 pub mod index;
 pub mod jobs;
 pub mod links;
