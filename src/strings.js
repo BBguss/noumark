@@ -15,6 +15,7 @@ export const STRINGS = {
     'files.filter': 'Filter files',
     'files.empty': 'No Markdown files',
     'files.noMatches': 'No matches',
+    'files.truncated': 'This folder is very large; not all files are listed.',
 
     'bar.files': 'Files (Ctrl+B)',
     'bar.back': 'Back (Alt+←)',
@@ -59,6 +60,10 @@ export const STRINGS = {
     'disk.updated': 'Updated — file changed on disk',
 
     'link.notFound': 'Link not found: {link}',
+    'link.network': 'Not opened — this link points to another computer: {link}',
+    'link.revealed': 'Shown in its folder: {name}',
+    'link.failed': 'Cannot open the link: {error}',
+    'image.blocked': 'Image not loaded: {src}',
 
     'code.copy': 'Copy',
     'code.copied': 'Copied',
@@ -200,6 +205,7 @@ export const STRINGS = {
     'files.filter': 'Saring file',
     'files.empty': 'Tidak ada file Markdown',
     'files.noMatches': 'Tidak ada yang cocok',
+    'files.truncated': 'Folder ini sangat besar; tidak semua file ditampilkan.',
 
     'bar.files': 'File (Ctrl+B)',
     'bar.back': 'Kembali (Alt+←)',
@@ -244,6 +250,10 @@ export const STRINGS = {
     'disk.updated': 'Diperbarui — file berubah di disk',
 
     'link.notFound': 'Tautan tidak ditemukan: {link}',
+    'link.network': 'Tidak dibuka — tautan ini menuju komputer lain: {link}',
+    'link.revealed': 'Ditampilkan di foldernya: {name}',
+    'link.failed': 'Tidak bisa membuka tautan: {error}',
+    'image.blocked': 'Gambar tidak dimuat: {src}',
 
     'code.copy': 'Salin',
     'code.copied': 'Tersalin',

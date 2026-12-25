@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error;
 use crate::fsutil::decode_text;
-use crate::walk::{self, is_markdown, Stop};
+use crate::paths::is_markdown;
+use crate::walk::{self, Stop};
 
 #[derive(Deserialize, Default, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]

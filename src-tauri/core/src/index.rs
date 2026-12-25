@@ -9,9 +9,10 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
-use crate::fsutil::{decode_text, normalize, path_key, relative, write_atomic};
+use crate::fsutil::{decode_text, path_key, relative, write_atomic};
 use crate::markdown::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
-use crate::walk::{self, is_markdown, Stop};
+use crate::paths::{is_markdown, normalize, percent_decode};
+use crate::walk::{self, Stop};
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -282,7 +283,7 @@ impl LinkIndex {
         } else {
             dest_from(written, from, new)
         };
-        let short = is_markdown(old) && !is_markdown(Path::new(&markdown::percent_decode(written)));
+        let short = is_markdown(old) && !is_markdown(Path::new(&percent_decode(written)));
         if short && is_markdown(Path::new(&path)) {
             path = strip_md(&path);
         }
@@ -406,7 +407,7 @@ fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
         return None;
     };
     let (written, suffix) = split_suffix(&link.dest);
-    let absolute = Path::new(&markdown::percent_decode(written)).is_absolute();
+    let absolute = Path::new(&percent_decode(written)).is_absolute();
     if rooted || absolute || locate(&path, false, &link.dest, None).is_none() {
         // Links that were already broken keep their text.
         return None;

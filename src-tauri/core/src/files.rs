@@ -9,7 +9,7 @@ use crate::error::{self, from_io};
 use crate::fsutil::{check_file_name, create_new, path_key};
 use crate::history::{History, Kind};
 use crate::index::LinkIndex;
-use crate::walk::is_markdown;
+use crate::paths::is_markdown;
 
 /// Adds ".md" to a name without a Markdown or text extension.
 pub fn with_extension(name: &str) -> String {

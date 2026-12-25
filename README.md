@@ -127,9 +127,11 @@ noumark/
 │  ├─ icons.js           inline SVG icon set
 │  └─ style.css          design tokens and all styles
 ├─ src-tauri/
-│  ├─ src/main.rs        window lifecycle, file I/O, watcher, single instance
+│  ├─ src/main.rs        window lifecycle, commands, watcher, single instance
+│  ├─ core/              the tested logic behind them: files, links, folder scan
 │  ├─ tauri.conf.json    window, security (CSP) and installer configuration
 │  └─ capabilities/      the permissions granted to the frontend
+├─ test/                 frontend tests (Vitest)
 ├─ examples/             sample documents that show every feature
 ├─ docs/                 documentation
 └─ scripts/              build helpers

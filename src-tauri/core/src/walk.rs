@@ -7,17 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 
-pub const MD_EXT: [&str; 4] = ["md", "markdown", "mdown", "mkd"];
-pub const SKIP_DIRS: [&str; 8] = [
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "vendor",
-    "__pycache__",
-    "venv",
-    "bin",
-];
+use crate::paths::is_markdown;
+use crate::scan::{is_hidden, SKIP_DIRS};
 
 /// Why a walk, search or check ended before it saw everything.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,12 +33,6 @@ impl Default for Limits {
             max_depth: 8,
         }
     }
-}
-
-pub fn is_markdown(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MD_EXT.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Path below `root` with forward slashes.
@@ -93,7 +78,7 @@ fn dir(
             return ControlFlow::Break(Stop::Cancelled);
         }
         let name = e.file_name().to_string_lossy().to_lowercase();
-        if name.starts_with('.') {
+        if name.starts_with('.') || is_hidden(&e) {
             continue;
         }
         let Ok(ft) = e.file_type() else { continue };

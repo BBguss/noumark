@@ -1,0 +1,369 @@
+//! What a link or image in a document may lead to.
+//!
+//! A document can be hostile. Following a link must never start a program, and
+//! merely showing a document must never contact another computer on the
+//! network. All checks on the text of a path come before the first access to
+//! the file system, because even asking whether `\\server\share\x` exists
+//! already contacts that server.
+
+use std::fs;
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::paths::{is_markdown, percent_decode, workspace_root};
+
+/// Files that open directly in their default app: documents, data and media
+/// that don't run code by themselves. Everything else is only shown in its folder.
+const OPEN_EXT: [&str; 48] = [
+    "pdf", "txt", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "docx", "xlsx", "pptx",
+    "odt", "ods", "odp", "epub", "png", "jpg", "jpeg", "jfif", "gif", "webp", "bmp", "avif", "ico",
+    "tif", "tiff", "heic", "mp3", "wav", "ogg", "oga", "opus", "flac", "m4a", "aac", "weba", "mp4",
+    "m4v", "webm", "ogv", "mov", "mkv", "avi", "srt", "vtt", "ics", "bib",
+];
+
+/// Image types a document can show.
+const IMAGE_TYPES: [(&str, &str); 11] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("jfif", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("svg", "image/svg+xml"),
+    ("webp", "image/webp"),
+    ("bmp", "image/bmp"),
+    ("avif", "image/avif"),
+    ("apng", "image/apng"),
+    ("ico", "image/x-icon"),
+];
+
+#[derive(Serialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    /// A Markdown file: opens in Noumark.
+    Markdown,
+    /// A folder, or a file of a safe type: opens with its default app.
+    Open,
+    /// Anything that could run code or is unknown: only shown in its folder.
+    Reveal,
+    /// On another computer. Not touched at all.
+    Network,
+    Missing,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Link {
+    pub kind: Kind,
+    pub path: String,
+}
+
+/// `\\server\share` of a network path, in lower case.
+pub fn network_share(path: &str) -> Option<String> {
+    let p = path.replace('/', "\\");
+    let rest = p.strip_prefix("\\\\")?;
+    let mut parts = rest.split('\\').filter(|s| !s.is_empty());
+    let (server, share) = (parts.next()?, parts.next()?);
+    (!matches!(server, "?" | "."))
+        .then(|| format!("\\\\{}\\{}", server.to_lowercase(), share.to_lowercase()))
+}
+
+/// Whether a path starts with two slashes: a network share or a device.
+fn leaves_this_computer(path: &str) -> bool {
+    let mut c = path.chars();
+    let slash = |c: Option<char>| matches!(c, Some('\\' | '/'));
+    slash(c.next()) && slash(c.next())
+}
+
+/// Whether `path` may be accessed: anything on this computer, plus the network
+/// shares the user opened documents from.
+pub fn allowed(path: &str, shares: &[String]) -> bool {
+    !leaves_this_computer(path) || network_share(path).is_some_and(|s| shares.contains(&s))
+}
+
+/// Resolves `rel` as written in a document in `dir`, purely as text. A leading
+/// slash means the root of the repository, like on GitHub.
+fn resolve_text(dir: &str, root: &str, rel: &str) -> Option<String> {
+    // Windows paths are recognised on any system, so the rules can be tested anywhere.
+    let windows = leaves_this_computer(dir) || dir.as_bytes().get(1) == Some(&b':');
+    let sep = if windows { '\\' } else { '/' };
+    let rel = if windows {
+        rel.replace('/', "\\")
+    } else {
+        rel.to_string()
+    };
+    let b = rel.as_bytes();
+    let has_drive = windows && b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    let full = if leaves_this_computer(&rel) {
+        rel
+    } else if has_drive {
+        // "C:file" depends on the current folder of a drive, so it means nothing here.
+        if b.get(2) != Some(&b'\\') {
+            return None;
+        }
+        rel
+    } else if rel.starts_with(sep) {
+        format!("{root}{rel}")
+    } else {
+        format!("{dir}{sep}{rel}")
+    };
+
+    // The part ".." can't leave: "C:", "\\server\share", or nothing.
+    let keep = if leaves_this_computer(&full) {
+        let mut slashes = full.match_indices(sep).map(|(i, _)| i).skip(3);
+        slashes.next().unwrap_or(full.len())
+    } else if windows {
+        2
+    } else {
+        0
+    };
+    let (prefix, tail) = full.split_at(keep);
+    let mut parts: Vec<&str> = Vec::new();
+    for part in tail.split(sep) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    Some(format!("{prefix}{sep}{}", parts.join(&sep.to_string())))
+}
+
+/// A name that isn't what it looks like: an alternate data stream
+/// (`a.pdf:b.exe`), or trailing dots and spaces, which Windows drops.
+fn odd_name(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    name.contains([':', '"']) || name.ends_with(['.', ' ']) || name.contains(".{")
+}
+
+fn extension(path: &str) -> String {
+    Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+/// Decides what may happen with an existing file or folder.
+fn kind_of(path: &str) -> Kind {
+    let Ok(meta) = fs::metadata(path) else {
+        return Kind::Missing;
+    };
+    if odd_name(path) {
+        Kind::Reveal
+    } else if meta.is_dir() || OPEN_EXT.contains(&extension(path).as_str()) {
+        Kind::Open
+    } else if is_markdown(Path::new(path)) {
+        Kind::Markdown
+    } else {
+        Kind::Reveal
+    }
+}
+
+/// Finds out where a link in the document `from` leads.
+pub fn resolve_link(from: &str, href: &str, shares: &[String]) -> Link {
+    let missing = |path: String| Link {
+        kind: Kind::Missing,
+        path,
+    };
+    let doc = Path::new(from);
+    let (Some(dir), root) = (doc.parent(), workspace_root(doc)) else {
+        return missing(href.into());
+    };
+    let (dir, root) = (dir.to_string_lossy(), root.to_string_lossy());
+    let file = href.split('?').next().unwrap_or_default();
+    let trim = |s: &str| s.trim_end_matches(['\\', '/']).to_string();
+    let Some(path) = resolve_text(&trim(&dir), &trim(&root), &percent_decode(file)) else {
+        return missing(href.into());
+    };
+    let own = network_share(from);
+    if !allowed(&path, shares) && (own.is_none() || network_share(&path) != own) {
+        return Link {
+            kind: Kind::Network,
+            path,
+        };
+    }
+    let kind = kind_of(&path);
+    if kind == Kind::Missing {
+        // Links without an extension: [[setup]] -> setup.md
+        let md = format!("{path}.md");
+        if Path::new(&md).is_file() {
+            return Link {
+                kind: Kind::Markdown,
+                path: md,
+            };
+        }
+    }
+    Link { kind, path }
+}
+
+/// Whether `path` may be handed to its default app.
+pub fn can_open(path: &str, shares: &[String]) -> bool {
+    allowed(path, shares) && kind_of(path) == Kind::Open
+}
+
+/// The MIME type of an image a document may show, or `None` if it may not.
+pub fn image_type(path: &str, shares: &[String]) -> Option<&'static str> {
+    if !allowed(path, shares) || odd_name(path) {
+        return None;
+    }
+    let ext = extension(path);
+    IMAGE_TYPES
+        .iter()
+        .find(|(e, _)| *e == ext)
+        .map(|(_, mime)| *mime)
+}
+
+/// URLs that may be handed to the system. Everything else needs a file check.
+pub fn is_web_url(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    let web = ["http://", "https://", "mailto:"]
+        .iter()
+        .any(|s| l.starts_with(s));
+    (web || l == "ms-settings:defaultapps") && !url.chars().any(|c| c.is_control() || c == '"')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdir::TestDir;
+
+    fn resolve(rel: &str) -> Option<String> {
+        resolve_text(r"C:\repo\docs", r"C:\repo", rel)
+    }
+
+    #[test]
+    fn resolves_like_windows() {
+        assert_eq!(resolve("a.md").unwrap(), r"C:\repo\docs\a.md");
+        assert_eq!(resolve("./x/../a.md").unwrap(), r"C:\repo\docs\a.md");
+        assert_eq!(resolve("../img/a.png").unwrap(), r"C:\repo\img\a.png");
+        assert_eq!(resolve("../../../../a.md").unwrap(), r"C:\a.md");
+        assert_eq!(resolve(r"D:\x\a.md").unwrap(), r"D:\x\a.md");
+        assert_eq!(resolve("D:a.md"), None);
+    }
+
+    #[test]
+    fn a_leading_slash_is_the_repository_root() {
+        assert_eq!(resolve("/LICENSE").unwrap(), r"C:\repo\LICENSE");
+        assert_eq!(resolve("/../x").unwrap(), r"C:\x");
+    }
+
+    #[test]
+    fn network_paths_keep_their_share() {
+        let r = |rel| resolve_text(r"\\nas\docs\a", r"\\nas\docs", rel).unwrap();
+        assert_eq!(r("b.md"), r"\\nas\docs\a\b.md");
+        assert_eq!(r("../../../../other/b.md"), r"\\nas\docs\other\b.md");
+        assert_eq!(resolve("//evil/share/x.md").unwrap(), r"\\evil\share\x.md");
+    }
+
+    #[test]
+    fn only_shares_the_user_opened_are_allowed() {
+        let shares = [network_share(r"\\NAS\Docs\a.md").unwrap()];
+        assert!(allowed(r"C:\a.md", &shares));
+        assert!(allowed(r"\\nas\docs\img\x.png", &shares));
+        for no in [
+            r"\\evil\share\x",
+            r"\\nas\other\x",
+            "//evil/share/x",
+            r"\/evil\share",
+            r"\\evil",
+            r"\\?\UNC\evil\share\x",
+            r"\\.\pipe\x",
+        ] {
+            assert!(!allowed(no, &shares), "{no}");
+        }
+    }
+
+    #[test]
+    fn network_links_are_not_touched() {
+        for href in [
+            r"\\evil\share\a.md",
+            "//evil/share/a.md",
+            "%5C%5Cevil%5Cs%5Ca.md",
+        ] {
+            let l = resolve_link(r"C:\repo\a.md", href, &[]);
+            // On other systems the document's folder isn't recognised as such,
+            // but the target is still never looked up.
+            assert_ne!(l.kind, Kind::Markdown, "{href}");
+            assert_ne!(l.kind, Kind::Open, "{href}");
+        }
+        assert!(!can_open(r"\\evil\share\a.pdf", &[]));
+        assert_eq!(image_type(r"\\evil\share\a.png", &[]), None);
+    }
+
+    #[test]
+    fn programs_scripts_and_unknown_files_are_only_revealed() {
+        let t = TestDir::new();
+        let doc = t.file("a.md", "");
+        let from = doc.to_str().unwrap();
+        for name in [
+            "run.exe", "run.bat", "run.cmd", "run.ps1", "run.vbs", "run.js", "run.lnk", "run.url",
+            "run.hta", "run.msi", "run.scr", "run.html", "run.svg", "run.xyz", "run", "doc.docm",
+        ] {
+            let p = t.file(name, "");
+            assert_eq!(resolve_link(from, name, &[]).kind, Kind::Reveal, "{name}");
+            assert!(!can_open(p.to_str().unwrap(), &[]), "{name}");
+        }
+    }
+
+    #[test]
+    fn documents_and_media_open() {
+        let t = TestDir::new();
+        let doc = t.file("docs/a.md", "");
+        let from = doc.to_str().unwrap();
+        t.file("docs/b c.md", "");
+        t.file("docs/setup.md", "");
+        t.file("docs/v1.2.md", "");
+        t.file("report.PDF", "");
+        let kind = |href| resolve_link(from, href, &[]).kind;
+        assert_eq!(kind("b%20c.md"), Kind::Markdown);
+        assert_eq!(kind("setup"), Kind::Markdown);
+        assert_eq!(kind("v1.2"), Kind::Markdown);
+        assert_eq!(kind("../report.PDF?raw=true"), Kind::Open);
+        assert_eq!(kind(".."), Kind::Open);
+        assert_eq!(kind("gone.md"), Kind::Missing);
+    }
+
+    #[test]
+    fn names_that_pretend_are_not_opened() {
+        for name in [
+            "a.pdf:x.exe",
+            "a.exe.",
+            "a.pdf ",
+            "x.{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+        ] {
+            assert!(odd_name(name), "{name}");
+        }
+        assert!(!odd_name(r"C:\x\a.pdf"));
+    }
+
+    #[test]
+    fn only_images_are_served() {
+        assert_eq!(image_type(r"C:\x\a.PNG", &[]), Some("image/png"));
+        for no in [r"C:\x\secret.txt", r"C:\x\a", r"C:\x\a.png:b"] {
+            assert_eq!(image_type(no, &[]), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn urls() {
+        for ok in [
+            "https://a.b/?q=1",
+            "HTTP://a.b",
+            "mailto:a@b.c",
+            "ms-settings:defaultapps",
+        ] {
+            assert!(is_web_url(ok), "{ok}");
+        }
+        for no in [
+            "ms-settings:privacy",
+            "file:///C:/x.exe",
+            "search-ms:query=x",
+            "https://a.b/\" & calc",
+            "https://a.b/\n",
+            "C:\\x.exe",
+        ] {
+            assert!(!is_web_url(no), "{no}");
+        }
+    }
+}

@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::error::{self, from_io};
 use crate::fsutil::{create_new, relative, sanitize_stem};
+use crate::links;
 use crate::markdown::encode_dest;
 
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -122,10 +123,10 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// An image file as a `data:` address, to put it inside an exported page.
-/// Files that are not images, and files on the network, are refused.
-pub fn data_uri(path: &Path) -> Result<String, String> {
-    let written = path.to_string_lossy();
-    if written.starts_with(r"\\") || written.starts_with("//") || !path.is_absolute() {
+/// Files that are not images are refused, and so are network shares other than
+/// `shares`, like when the document is shown.
+pub fn data_uri(path: &Path, shares: &[String]) -> Result<String, String> {
+    if !links::allowed(&path.to_string_lossy(), shares) || !path.is_absolute() {
         return Err(error::INVALID.into());
     }
     let len = fs::metadata(path).map_err(|e| from_io(&e))?.len();
@@ -227,17 +228,22 @@ mod tests {
         assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
         let d = TestDir::new();
         let png = d.file("a.txt", PNG);
-        assert!(data_uri(&png)
+        assert!(data_uri(&png, &[])
             .unwrap()
             .starts_with("data:image/png;base64,iVBORw0KGgpy"));
         let svg = d.file("b.svg", "<svg xmlns='x'></svg>");
-        assert!(data_uri(&svg).unwrap().starts_with("data:image/svg+xml;"));
+        assert!(data_uri(&svg, &[])
+            .unwrap()
+            .starts_with("data:image/svg+xml;"));
         let text = d.file("secret.png", "not an image");
-        assert_eq!(data_uri(&text), Err(error::NOT_IMAGE.into()));
+        assert_eq!(data_uri(&text, &[]), Err(error::NOT_IMAGE.into()));
         assert_eq!(
-            data_uri(Path::new(r"\\host\a.png")),
+            data_uri(Path::new(r"\\host\share\a.png"), &[]),
             Err(error::INVALID.into())
         );
-        assert_eq!(data_uri(Path::new("a.png")), Err(error::INVALID.into()));
+        assert_eq!(
+            data_uri(Path::new("a.png"), &[]),
+            Err(error::INVALID.into())
+        );
     }
 }

@@ -1,12 +1,11 @@
 // Turns the Markdown source into the document on screen.
 
-import { convertFileSrc } from '@tauri-apps/api/core';
 import { $, docEl, scroller, escapeHtml, isDark } from './dom.js';
 import { fmtbar } from './editing.js';
 import { runFind } from './find.js';
 import { render } from './md.js';
 import { buildToc, onScroll } from './outline.js';
-import { dirname, joinPath } from './paths.js';
+import { dirname } from './paths.js';
 import { prefs } from './prefs.js';
 import { state, sourceLines, blockText } from './state.js';
 import { t } from './strings.js';
@@ -14,7 +13,7 @@ import { t } from './strings.js';
 export function renderDoc({ flash = false } = {}) {
   if (!state.path) return;
   fmtbar?.hide();
-  const { html, toc, words } = render(state.source);
+  const { html, toc, words } = render(state.source, { dir: dirname(state.path) });
   docEl.innerHTML = html;
   state.toc = toc;
 
@@ -27,7 +26,6 @@ export function renderDoc({ flash = false } = {}) {
   }
   state.blocks = next;
 
-  fixImages();
   renderMermaid();
   buildToc();
   fitWide();
@@ -37,21 +35,6 @@ export function renderDoc({ flash = false } = {}) {
   $('#st-words').textContent = t('status.words', { n: words.toLocaleString() });
   $('#st-time').textContent = t('status.minutes', { n: minutes });
   onScroll();
-}
-
-function fixImages() {
-  const dir = dirname(state.path);
-  for (const img of docEl.querySelectorAll('img')) {
-    const src = img.getAttribute('src') || '';
-    img.loading = 'lazy';
-    if (!/^(https?:|data:|asset:|blob:)/i.test(src)) {
-      let rel = src;
-      try {
-        rel = decodeURI(src);
-      } catch {}
-      img.src = convertFileSrc(joinPath(dir, rel));
-    }
-  }
 }
 
 let mermaid;

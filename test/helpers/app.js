@@ -65,9 +65,10 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {} } = 
     },
     watch_file: () => null,
     workspace_root: ({ path: p }) => p.replace(/[\\/][^\\/]*$/, ''),
-    list_markdown: ({ root }) => [...disk.keys()].filter((p) => p.startsWith(root)).map((p) => ({ path: p, rel: p.slice(root.length + 1).replaceAll('\\', '/') })),
-    resolve_link: () => null,
+    list_markdown: ({ root }) => ({ truncated: false, files: [...disk.keys()].filter((p) => p.startsWith(root)).map((p) => ({ path: p, rel: p.slice(root.length + 1).replaceAll('\\', '/') })) }),
+    resolve_link: ({ href }) => ({ kind: 'missing', path: href }),
     open_external: () => null,
+    open_path: () => null,
     reveal: () => null,
     'plugin:event|listen': ({ event, handler }) => {
       listeners.push({ event, handler });

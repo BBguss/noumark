@@ -1,7 +1,7 @@
-//! Everything Noumark does with files that does not need a window.
+//! The parts of Noumark that need no window: files, encodings, links and folders.
 //!
-//! This crate knows nothing about Tauri, so its tests run on any platform.
-//! `src-tauri/src/commands.rs` exposes it to the frontend.
+//! Nothing here depends on Tauri, so `cargo test -p noumark-core` runs on any
+//! platform.
 
 pub mod assets;
 pub mod check;
@@ -12,9 +12,13 @@ pub mod fsutil;
 pub mod history;
 pub mod index;
 pub mod jobs;
+pub mod links;
 pub mod markdown;
+pub mod paths;
+pub mod scan;
 pub mod search;
 pub mod walk;
+pub mod window;
 
 #[cfg(test)]
-pub(crate) mod testdir;
+mod testdir;

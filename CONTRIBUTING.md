@@ -31,8 +31,9 @@ See [docs/architecture.md](docs/architecture.md) for an overview of the code bef
 npm test                                       # frontend tests (Vitest)
 npm run build                                  # the frontend must build
 cd src-tauri
-cargo fmt --check                              # Rust formatting
-cargo clippy --all-targets -- -D warnings      # Rust lints
+cargo fmt --all --check                        # Rust formatting
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                         # Rust tests
 ```
 
 Then test your change by hand in `npm run tauri dev`, with both a light and a dark theme. If you touched startup, file handling or the window lifecycle, also test the release build (`npm run tauri build`): open a file by double-clicking it, open a second file while the app is running, then close and reopen the app.

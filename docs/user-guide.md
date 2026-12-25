@@ -112,7 +112,9 @@ Links behave like a browser:
 | `[Top](#introduction)` | Scrolls within the current document |
 | `[Setup](./setup)` (no extension) | Opens `setup.md` if it exists |
 | `https://…`, `mailto:` | Opens in your default browser or mail app |
-| `./diagram.pdf`, other files | Opens with the default app for that file type |
+| `./diagram.pdf`, other documents, images, audio, video and folders | Opens with the default app |
+| Programs, scripts, shortcuts and unknown file types | Shown in their folder, never started |
+| `\\server\share\…` (another computer) | Not opened, unless the current document is on that same share |
 
 Go **back** and **forward** with <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd>, the arrow buttons in the title bar, or the side buttons on your mouse. Each document remembers its scroll position.
 

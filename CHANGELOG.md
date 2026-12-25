@@ -15,8 +15,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Double-clicking a word now selects it and shows the toolbar. A block's Markdown opens from the toolbar's **Edit Markdown** button, or by double-clicking a code block, diagram or formula.
 
+### Security
+
+- Links in a document no longer start programs, scripts or shortcuts; these are shown in their folder instead.
+- Documents can no longer reach other computers through network paths in links or images.
+- Inline styles and forms in a document's HTML are removed.
+
 ### Fixed
 
+- The file sidebar no longer keeps scanning very large folders, and it notices files that were added, renamed or deleted (when you return to the window, or with `F5`).
 - The window can be dragged, and maximized with a double-click, by any empty part of the title bar, not only by its middle.
 
 ## [0.1.0] - 2026-10-21

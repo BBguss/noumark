@@ -1,10 +1,8 @@
 [package]
 name = "noumark-core"
 version = "0.1.0"
-description = "File, link, search and history logic of Noumark, without any UI dependency"
-authors = ["Bbguss"]
+description = "The parts of Noumark that need no window: files, encodings, links and folders"
 license = "MIT"
-repository = "https://github.com/BBguss/noumark"
 edition = "2021"
 rust-version = "1.77"
 publish = false

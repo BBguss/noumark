@@ -11,7 +11,8 @@ use serde::Serialize;
 use crate::fsutil::decode_text;
 use crate::index::{split_wiki, Pages};
 use crate::markdown::{self, fold_anchor, locate, target_of, Kind, Link, Target};
-use crate::walk::{self, is_markdown, Stop};
+use crate::paths::is_markdown;
+use crate::walk::{self, Stop};
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]

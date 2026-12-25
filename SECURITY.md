@@ -26,11 +26,13 @@ You'll get an acknowledgement within 3 working days. We'll keep you informed whi
 
 Noumark renders Markdown, which can contain HTML, from files you open. The design assumes that a document can be hostile:
 
-- **Sanitised output.** All rendered HTML passes through [DOMPurify](https://github.com/cure53/DOMPurify). Scripts, event handlers and inline `style` attributes are removed.
+- **Sanitised output.** All rendered HTML passes through [DOMPurify](https://github.com/cure53/DOMPurify). Scripts, event handlers, forms and inline `style` attributes are removed (only table alignment and the layout of formulas are kept).
 - **Content Security Policy.** The webview only runs the app's own scripts (`script-src 'self'`), so injected inline scripts can't execute.
 - **Mermaid** runs with `securityLevel: 'strict'`.
 - **Restricted IPC.** The frontend can only call the commands listed in `src-tauri/src/main.rs` and the permissions in `src-tauri/capabilities/default.json`.
-- **External links.** `open_external` only opens `http(s)://`, `mailto:` and `ms-settings:` URLs, or files that exist. Arbitrary protocol handlers aren't launched.
-- **Local images.** Relative image paths are served through Tauri's asset protocol so documents can show images that sit next to them. The asset scope is not limited to a folder, because documents commonly reference images elsewhere on disk. A document can therefore *display* local image files, but it can't read their contents back or send them anywhere, because scripts don't run.
+- **Links.** Web and mail links open in your default apps; other protocol handlers aren't launched. Links to files open only documents and media of known, safe types. Programs, scripts, shortcuts and unknown types are never started, only shown in their folder.
+- **Network paths.** A document can't make Noumark contact another computer through a network path (`\\server\share`), neither with a link nor with an image, unless you opened a document from that same share.
+- **Local images.** Local images are served by the app itself (`docimg:`), and only files of image types. They are not limited to a folder, because documents commonly reference images elsewhere on disk. A document can therefore *display* local image files, but it can't read their contents back or send them anywhere, because scripts don't run.
+- **Web images** are loaded from the address in the document, so the server that hosts them can see that you opened it.
 
 If you find a way around any of these protections, please report it as described above.

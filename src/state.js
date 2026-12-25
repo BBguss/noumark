@@ -8,6 +8,7 @@ export const state = {
   blocks: new Set(),
   toc: [],
   files: [],
+  truncated: false,
   root: null,
   openDirs: new Set(),
   back: [],

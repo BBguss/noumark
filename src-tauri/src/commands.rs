@@ -15,7 +15,7 @@ use noumark_core::files::{self, Renamed};
 use noumark_core::history::{self, History, Policy, Version};
 use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
 use noumark_core::jobs::Jobs;
-use noumark_core::markdown::percent_decode;
+use noumark_core::paths::percent_decode;
 use noumark_core::search::{self, FileMatches, Query};
 use noumark_core::{assets, error, fsutil};
 use serde::Serialize;
@@ -358,7 +358,8 @@ pub async fn add_image(app: AppHandle, document: String, source: String) -> Res<
 /// An image file as a `data:` address, for the standalone HTML export.
 #[tauri::command]
 pub async fn image_data(app: AppHandle, path: String) -> Res<String> {
-    run(app, move |_| assets::data_uri(Path::new(&path))).await
+    let shares = crate::shares(&app);
+    run(app, move |_| assets::data_uri(Path::new(&path), &shares)).await
 }
 
 /// Writes an exported PNG to the path chosen in the save dialog.

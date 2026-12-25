@@ -390,6 +390,8 @@ kbd {
 .markdown .footnotes { font-size: 0.88em; color: var(--muted); }
 .markdown .footnotes-sep { margin: 3em 0 1.5em; }
 .markdown .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.4em 0; }
+.markdown .math-block.numbered { display: flex; align-items: center; gap: 1em; }
+.markdown .math-block.numbered .katex-display { flex: 1; }
 
 .frontmatter {
   display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px;

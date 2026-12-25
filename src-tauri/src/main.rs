@@ -3,29 +3,19 @@
 mod commands;
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use serde::{Deserialize, Serialize};
+use noumark_core::links::{self, Link};
+use noumark_core::paths::{self, normalize, percent_decode};
+use noumark_core::scan::{scan, Limits, Scan};
+use noumark_core::window::{parse_hex_color, WinState};
 use tauri::utils::config::{Color, WindowConfig};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
-
-const MD_EXT: [&str; 4] = ["md", "markdown", "mdown", "mkd"];
-const SKIP_DIRS: [&str; 8] = [
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "vendor",
-    "__pycache__",
-    "venv",
-    "bin",
-];
-const MAX_FILES: usize = 3000;
-const MAX_DEPTH: usize = 6;
+use tauri::{http, AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
 
 #[derive(Default)]
 struct AppState {
@@ -36,47 +26,11 @@ struct AppState {
     /// Background colour of the active theme, reported by the frontend and
     /// persisted so the next launch paints the window in the right colour.
     background: Mutex<[u8; 3]>,
-}
-
-/// Logical (DPI-independent) window geometry.
-#[derive(Serialize, Deserialize, Default)]
-struct WinState {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    maximized: bool,
-    #[serde(default)]
-    background: Option<[u8; 3]>,
-}
-
-#[derive(Serialize)]
-struct Entry {
-    path: String,
-    rel: String,
-}
-
-fn is_markdown(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXT.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
-}
-
-/// Lexically resolves `.` and `..` without touching the filesystem
-/// (canonicalize would add the `\\?\` prefix on Windows).
-fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
+    /// Number of the newest folder scan; an older one stops when it changes.
+    scan: AtomicU64,
+    /// Network shares the user opened documents from. Documents may only use
+    /// these; any other network path is never accessed.
+    shares: Mutex<Vec<String>>,
 }
 
 fn file_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Option<String> {
@@ -88,63 +42,6 @@ fn file_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Option
             let p = normalize(&if p.is_absolute() { p } else { cwd.join(p) });
             p.is_file().then(|| p.to_string_lossy().into_owned())
         })
-}
-
-fn hex(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
-                out.push(h * 16 + l);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>) {
-    if depth > MAX_DEPTH || out.len() >= MAX_FILES {
-        return;
-    }
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        let Ok(ft) = e.file_type() else { continue };
-        if ft.is_dir() {
-            if !SKIP_DIRS.contains(&name.to_ascii_lowercase().as_str()) {
-                walk(root, &p, depth + 1, out);
-            }
-        } else if is_markdown(&p) {
-            let rel = p
-                .strip_prefix(root)
-                .unwrap_or(&p)
-                .to_string_lossy()
-                .replace('\\', "/");
-            out.push(Entry {
-                path: p.to_string_lossy().into_owned(),
-                rel,
-            });
-        }
-    }
 }
 
 /// Same location Tauri uses for `app_config_dir` on Windows, but available
@@ -235,16 +132,6 @@ fn take_pending(state: State<AppState>) -> Vec<String> {
     std::mem::take(&mut p.1)
 }
 
-/// Parses `#rrggbb`.
-fn parse_hex_color(s: &str) -> Option<[u8; 3]> {
-    let h = s.strip_prefix('#')?;
-    if h.len() != 6 || !h.is_ascii() {
-        return None;
-    }
-    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
-    Some([c(0)?, c(2)?, c(4)?])
-}
-
 #[tauri::command]
 fn set_background(state: State<AppState>, color: String) -> Result<(), String> {
     let rgb = parse_hex_color(&color).ok_or("expected a #rrggbb colour")?;
@@ -255,8 +142,15 @@ fn set_background(state: State<AppState>, color: String) -> Result<(), String> {
 // File-system commands are async so they run on a worker thread instead of
 // blocking the main (window) thread.
 #[tauri::command]
-async fn read_file(path: String) -> Result<String, String> {
+async fn read_file(app: AppHandle, path: String) -> Result<String, String> {
     let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    if let Some(share) = links::network_share(&path) {
+        let state = app.state::<AppState>();
+        let mut shares = state.shares.lock().unwrap();
+        if !shares.contains(&share) {
+            shares.push(share);
+        }
+    }
     let text = String::from_utf8_lossy(&bytes);
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }
@@ -298,72 +192,88 @@ fn watch_file(app: AppHandle, state: State<AppState>, path: String) -> Result<()
     Ok(())
 }
 
-/// The nearest ancestor containing `.git` (up to 5 levels), else the file's folder.
 #[tauri::command]
 async fn workspace_root(path: String) -> String {
-    let p = Path::new(&path);
-    let dir = p.parent().unwrap_or(p);
-    dir.ancestors()
-        .take(5)
-        .find(|a| a.join(".git").exists())
-        .unwrap_or(dir)
+    paths::workspace_root(Path::new(&path))
         .to_string_lossy()
         .into_owned()
 }
 
+/// The Markdown files of a folder, or nothing if a newer scan was started.
 #[tauri::command]
-async fn list_markdown(root: String) -> Vec<Entry> {
-    let root = PathBuf::from(root);
-    let mut out = Vec::new();
-    walk(&root, &root, 0, &mut out);
-    out
+async fn list_markdown(app: AppHandle, root: String) -> Option<Scan> {
+    let state = app.state::<AppState>();
+    let id = state.scan.fetch_add(1, Ordering::Relaxed) + 1;
+    scan(Path::new(&root), &Limits::default(), || {
+        state.scan.load(Ordering::Relaxed) != id
+    })
+}
+
+fn shares(app: &AppHandle) -> Vec<String> {
+    app.state::<AppState>().shares.lock().unwrap().clone()
 }
 
 #[tauri::command]
-async fn resolve_link(from: String, href: String) -> Option<String> {
-    let decoded = percent_decode(&href).replace('/', std::path::MAIN_SEPARATOR_STR);
-    let base = Path::new(&from).parent()?;
-    let p = normalize(&base.join(decoded));
-    if p.exists() {
-        return Some(p.to_string_lossy().into_owned());
-    }
-    // Wiki-style links without an extension: [[setup]] -> setup.md
-    let with_ext = p.with_extension("md");
-    with_ext
-        .exists()
-        .then(|| with_ext.to_string_lossy().into_owned())
+async fn resolve_link(app: AppHandle, from: String, href: String) -> Link {
+    links::resolve_link(&from, &href, &shares(&app))
 }
 
+/// Starts Explorer, which opens files and URLs with their default app.
+fn explorer(argument: &str) -> Result<(), String> {
+    let mut cmd = std::process::Command::new("explorer");
+    // Always quoted: Explorer splits an unquoted argument at commas.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(&mut cmd, argument);
+    #[cfg(not(windows))]
+    cmd.arg(argument);
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Opens a web address, a mail address or the default-apps settings page.
 #[tauri::command]
 fn open_external(target: String) -> Result<(), String> {
-    let lower = target.to_ascii_lowercase();
-    let allowed = ["http://", "https://", "mailto:", "ms-settings:"]
-        .iter()
-        .any(|s| lower.starts_with(s))
-        || Path::new(&target).exists();
-    if !allowed {
+    if !links::is_web_url(&target) {
         return Err("refused to open this target".into());
     }
-    std::process::Command::new("explorer")
-        .arg(&target)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    explorer(&format!("\"{target}\""))
+}
+
+/// Opens a folder, or a file of a safe type, with its default app.
+#[tauri::command]
+async fn open_path(app: AppHandle, path: String) -> Result<(), String> {
+    if !links::can_open(&path, &shares(&app)) {
+        return Err("refused to open this file".into());
+    }
+    explorer(&format!("\"{path}\""))
 }
 
 #[tauri::command]
-fn reveal(path: String) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", path))
-            .spawn()
-            .map_err(|e| e.to_string())?;
+fn reveal(app: AppHandle, path: String) -> Result<(), String> {
+    if path.contains('"') || !links::allowed(&path, &shares(&app)) {
+        return Err("refused to show this file".into());
     }
-    #[cfg(not(windows))]
-    let _ = path;
-    Ok(())
+    explorer(&format!("/select,\"{path}\""))
+}
+
+/// Answers `docimg://` requests: the images a document shows. Tauri's own asset
+/// protocol isn't used because it looks at the path on disk before it applies
+/// its rules, which for a network path already contacts the other computer.
+fn doc_image(app: &AppHandle, uri: &http::Uri) -> http::Response<Vec<u8>> {
+    let path = percent_decode(uri.path().strip_prefix('/').unwrap_or_default());
+    let found = links::image_type(&path, &shares(app))
+        .filter(|_| Path::new(&path).is_absolute())
+        .and_then(|mime| Some((mime, fs::read(&path).ok()?)));
+    let (status, mime, body) = match found {
+        Some((mime, body)) => (http::StatusCode::OK, mime, body),
+        None => (http::StatusCode::NOT_FOUND, "text/plain", Vec::new()),
+    };
+    http::Response::builder()
+        .status(status)
+        .header(http::header::CONTENT_TYPE, mime)
+        .header(http::header::CACHE_CONTROL, "no-cache")
+        .header(http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(body)
+        .expect("valid response")
 }
 
 fn main() {
@@ -388,6 +298,7 @@ fn main() {
     }
 
     tauri::Builder::default()
+        .manage(commands::Features::new(&identifier))
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(p) = file_from_args(args, Path::new(&cwd)) {
                 let state = app.state::<AppState>();
@@ -407,7 +318,12 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
-        .manage(commands::Features::new(&identifier))
+        .register_asynchronous_uri_scheme_protocol("docimg", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(doc_image(&app, request.uri()));
+            });
+        })
         .manage(AppState {
             pending: Mutex::new((false, initial.into_iter().collect())),
             background: Mutex::new(background),
@@ -441,16 +357,6 @@ fn main() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
-            take_pending,
-            set_background,
-            read_file,
-            write_file,
-            watch_file,
-            workspace_root,
-            list_markdown,
-            resolve_link,
-            open_external,
-            reveal,
             commands::draft_save,
             commands::draft_list,
             commands::draft_load,
@@ -473,7 +379,18 @@ fn main() {
             commands::save_image,
             commands::add_image,
             commands::image_data,
-            commands::save_png
+            commands::save_png,
+            take_pending,
+            set_background,
+            read_file,
+            write_file,
+            watch_file,
+            workspace_root,
+            list_markdown,
+            resolve_link,
+            open_external,
+            open_path,
+            reveal
         ])
         .run(context)
         .expect("error while running Noumark");

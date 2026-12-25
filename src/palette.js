@@ -14,6 +14,7 @@ import { openSettings } from './settings.js';
 import { state } from './state.js';
 import { t, LANGS } from './strings.js';
 import { LIGHT, DARK, ACCENTS, FONTS, WIDTHS } from './theme.js';
+import { refreshTree } from './tree.js';
 
 // Built on every use, so titles follow the language.
 const commands = () => [
@@ -37,7 +38,7 @@ const commands = () => [
   { title: t('cmd.zoomIn'), key: 'Ctrl +', icon: 'zoomIn', run: () => setZoom(prefs.zoom + 10) },
   { title: t('cmd.zoomOut'), key: 'Ctrl -', icon: 'zoomOut', run: () => setZoom(prefs.zoom - 10) },
   { title: t('cmd.zoomReset'), key: 'Ctrl 0', icon: 'search', run: () => setZoom(100) },
-  { title: t('cmd.reload'), key: 'F5', icon: 'reload', run: () => reloadFromDisk() },
+  { title: t('cmd.reload'), key: 'F5', icon: 'reload', run: () => (reloadFromDisk(), refreshTree({ force: true })) },
   { title: t('cmd.reveal'), icon: 'folder', run: () => state.path && invoke('reveal', { path: state.path }) },
   { title: t('cmd.copyPath'), icon: 'copy', run: () => state.path && navigator.clipboard.writeText(state.path).then(() => toast(t('cmd.pathCopied'))) },
   { title: t('cmd.default'), icon: 'star', run: () => invoke('open_external', { target: 'ms-settings:defaultapps' }) },

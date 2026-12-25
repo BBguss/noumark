@@ -19,7 +19,7 @@ import { renderDoc, fitWide } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
 import { state } from './state.js';
 import { t } from './strings.js';
-import { renderTree } from './tree.js';
+import { refreshTree, renderTree } from './tree.js';
 import { showWelcome } from './welcome.js';
 import './style.css';
 
@@ -49,12 +49,18 @@ docEl.addEventListener('click', (e) => {
     });
     return;
   }
-  const a = e.target.closest('a');
-  if (a) {
-    e.preventDefault();
-    handleLink(a.getAttribute('href'));
-  }
+  followLink(e);
 });
+
+// Every link goes through handleLink, whichever button or key opens it, so the
+// page itself never navigates away.
+function followLink(e) {
+  const a = e.target.closest('a, area');
+  if (!a) return;
+  e.preventDefault();
+  handleLink(a.getAttribute('href') ?? a.getAttribute('xlink:href'));
+}
+docEl.addEventListener('auxclick', (e) => e.button === 1 && followLink(e));
 
 docEl.addEventListener('dblclick', (e) => {
   if (state.mode !== 'read' || !state.path) return;
@@ -207,7 +213,7 @@ document.addEventListener('keydown', (e) => {
   if (ctrl && k === '0') return e.preventDefault(), setZoom(100);
   if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), goBack();
   if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), goForward();
-  if (e.key === 'F5') return e.preventDefault(), reloadFromDisk();
+  if (e.key === 'F5') return e.preventDefault(), reloadFromDisk(), refreshTree({ force: true });
   if (ctrl && (k === 'r' || k === 'g' || k === 'u' || k === 'j')) return e.preventDefault();
   if (e.key === 'Escape') {
     if (fmtbar.visible) return fmtbar.hide(), window.getSelection()?.removeAllRanges();
@@ -217,6 +223,8 @@ document.addEventListener('keydown', (e) => {
     if (app.classList.contains('focus')) return toggleFocus();
   }
 });
+
+addEventListener('focus', () => refreshTree());
 
 document.addEventListener('mouseup', (e) => {
   if (e.button === 3) goBack();
