@@ -6,6 +6,7 @@
 pub mod check;
 pub mod drafts;
 pub mod error;
+pub mod files;
 pub mod fsutil;
 pub mod history;
 pub mod index;
