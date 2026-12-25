@@ -107,6 +107,16 @@ pub fn save(
     let saved = Outcome::Saved {
         stamp: stamp(&bytes),
     };
+    let check = || settled(path, &bytes, base);
+    if let Some(outcome) = check()? {
+        return Ok(outcome);
+    }
+    Ok(write(path, &bytes, copies, &check, replace)?.unwrap_or(saved))
+}
+
+/// Compares the file with the version a save is based on. `None` when it may
+/// be written, otherwise how the save ends.
+fn settled(path: &Path, bytes: &[u8], base: Option<&str>) -> io::Result<Option<Outcome>> {
     let current = || match read_bytes(path) {
         Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -118,18 +128,14 @@ pub fn save(
         std::thread::sleep(Duration::from_millis(150));
         disk = current()?;
     }
-    match (&disk, base) {
-        (Some(d), _) if *d == bytes => return Ok(saved),
-        (Some(d), base) if Some(stamp(d).as_str()) != base => {
-            return Ok(Outcome::Conflict {
-                disk: document(path, d),
-            })
-        }
-        (None, Some(_)) => return Ok(Outcome::Missing),
-        _ => {}
-    }
-    write(path, &bytes, copies, replace)?;
-    Ok(saved)
+    Ok(match (&disk, base) {
+        (Some(d), _) if d == bytes => Some(Outcome::Saved { stamp: stamp(d) }),
+        (Some(d), base) if Some(stamp(d).as_str()) != base => Some(Outcome::Conflict {
+            disk: document(path, d),
+        }),
+        (None, Some(_)) => Some(Outcome::Missing),
+        _ => None,
+    })
 }
 
 /// Saves `text` next to `path` under a name that is still free, such as
@@ -163,16 +169,24 @@ pub fn save_copy(path: &Path, text: &str, encoding: Encoding, label: &str) -> io
 
 /// Replaces the content of a file. At every moment a complete version is on
 /// the disk, the old or the new one, whatever goes wrong.
+///
+/// `check` runs again when the new version is complete, right before it takes
+/// the place of the old one: writing takes time, and another program can save
+/// the file meanwhile. What it returns ends the save.
 fn write(
     path: &Path,
     bytes: &[u8],
     copies: &Path,
+    check: &dyn Fn() -> io::Result<Option<Outcome>>,
     swap: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<Option<Outcome>> {
     // Write to the file a link points to; don't replace the link itself.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let Ok(meta) = fs::metadata(&target) else {
-        return create_new(&target, bytes);
+        if let Some(outcome) = check()? {
+            return Ok(Some(outcome));
+        }
+        return create_new(&target, bytes).map(|()| None);
     };
     if meta.permissions().readonly() {
         return Err(io::ErrorKind::PermissionDenied.into());
@@ -180,8 +194,13 @@ fn write(
     let temp = temp_path(&target);
     match OpenOptions::new().write(true).create_new(true).open(&temp) {
         Ok(file) => fill(file, &temp, bytes)?,
-        Err(e) if no_new_files(&e) => return write_with_copy(&target, bytes, copies),
+        Err(e) if no_new_files(&e) => return write_with_copy(&target, bytes, copies, check),
         Err(e) => return Err(e),
+    }
+    let checked = check();
+    if !matches!(checked, Ok(None)) {
+        let _ = fs::remove_file(&temp);
+        return checked;
     }
     let done = swap(&target, &temp).or_else(|e| {
         if target.exists() {
@@ -192,7 +211,7 @@ fn write(
             fs::rename(&temp, &target).map_err(|_| e)
         }
     });
-    settle(target, temp, done)
+    settle(target, temp, done).map(|()| None)
 }
 
 /// Whether the folder takes no new files, although a file in it may still be
@@ -206,14 +225,24 @@ fn no_new_files(e: &io::Error) -> bool {
 }
 
 /// Writes to the file itself, with the new text safe in the folder `copies`.
-fn write_with_copy(target: &Path, bytes: &[u8], copies: &Path) -> io::Result<()> {
+fn write_with_copy(
+    target: &Path,
+    bytes: &[u8],
+    copies: &Path,
+    check: &dyn Fn() -> io::Result<Option<Outcome>>,
+) -> io::Result<Option<Outcome>> {
     if free_space(target).is_some_and(|free| free < bytes.len() as u64) {
         return Err(error::disk_full());
     }
     fs::create_dir_all(copies)?;
     let copy = copies.join(format!("{}-{}", now_ms(), short_name(target)));
     write_atomic(&copy, bytes)?;
-    settle(target.to_path_buf(), copy, write_in_place(target, bytes))
+    let checked = check();
+    if !matches!(checked, Ok(None)) {
+        let _ = fs::remove_file(&copy);
+        return checked;
+    }
+    settle(target.to_path_buf(), copy, write_in_place(target, bytes)).map(|()| None)
 }
 
 /// The end of a save for which the complete text is in `copy`. The copy goes
@@ -551,7 +580,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             // Writable for others only, so not a "read-only" file.
             fs::set_permissions(&p, fs::Permissions::from_mode(0o446)).unwrap();
-            let e = write(&p, text.as_bytes(), &copies, locked).unwrap_err();
+            let e = write(&p, text.as_bytes(), &copies, &|| Ok(None), locked).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
             let copy = error::copy_of(&e).unwrap();
             assert_eq!(fs::read_to_string(copy).unwrap(), text);
@@ -568,11 +597,12 @@ mod tests {
         let p = t.file("a.md", OLD);
         let refused = || io::Error::other("refused");
         let write = |bytes: &[u8], swap: &dyn Fn(&Path)| {
-            write(&p, bytes, app.path(), |target, temp| {
+            let done = write(&p, bytes, app.path(), &|| Ok(None), |target, temp| {
                 assert_eq!(fs::read(temp).unwrap(), bytes);
                 swap(target);
                 Err(refused())
-            })
+            });
+            done.map(|outcome| assert_eq!(outcome, None))
         };
         // The file can't be replaced, only written to.
         write(NEW, &|_| {}).unwrap();
@@ -602,6 +632,57 @@ mod tests {
         assert_eq!(fs::read(&p).unwrap(), b"three");
         assert_eq!(names(t.path()), ["a.md"]);
         assert_eq!(names(app.path()), [""; 0]);
+    }
+
+    #[test]
+    fn a_change_made_while_the_new_version_is_written_is_kept() {
+        let (t, app) = (TestDir::new(), TestDir::new());
+        let p = t.file("a.md", OLD);
+        let base = read(&p).unwrap().stamp;
+        let save = |meanwhile: &dyn Fn()| {
+            let check = || {
+                let temp = names(t.path()).remove(0);
+                assert_eq!(fs::read(t.path().join(temp)).unwrap(), NEW);
+                meanwhile();
+                settled(&p, NEW, Some(&base))
+            };
+            let swap = |_: &Path, _: &Path| -> io::Result<()> { panic!("replaced") };
+            let outcome = write(&p, NEW, app.path(), &check, swap).unwrap().unwrap();
+            assert!(names(t.path()).iter().all(|n| n == "a.md"));
+            outcome
+        };
+        match save(&|| fs::write(&p, "theirs").unwrap()) {
+            Outcome::Conflict { disk } => assert_eq!(disk.text, "theirs"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(fs::read(&p).unwrap(), b"theirs");
+        assert_eq!(save(&|| fs::remove_file(&p).unwrap()), Outcome::Missing);
+        assert!(!p.exists());
+        // Gone before the new version was started.
+        let check = || settled(&p, NEW, Some(&base));
+        let done = write(&p, NEW, app.path(), &check, replace).unwrap();
+        assert_eq!(done, Some(Outcome::Missing));
+        assert!(!p.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_change_made_while_the_copy_is_written_is_kept() {
+        let (t, app) = (TestDir::new(), TestDir::new());
+        let p = t.file("a.md", OLD);
+        if close(t.path()) {
+            let base = read(&p).unwrap().stamp;
+            let check = || {
+                assert_eq!(names(app.path()).len(), 1);
+                fs::write(&p, "theirs").unwrap();
+                settled(&p, NEW, Some(&base))
+            };
+            let done = write(&p, NEW, app.path(), &check, replace).unwrap();
+            assert!(matches!(done, Some(Outcome::Conflict { .. })));
+            assert_eq!(fs::read(&p).unwrap(), b"theirs");
+            assert_eq!(names(app.path()), [""; 0]);
+        }
+        open_again(t.path());
     }
 
     /// 1 lets others read, 2 write and 4 delete or replace the file.
