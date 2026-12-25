@@ -215,6 +215,12 @@ export const STRINGS = {
     'error.saveFirst': 'Save the document first',
     'error.searchEmpty': 'Type something to search for',
     'error.trash': 'The file could not be moved to the Recycle Bin',
+
+    'callout.note': 'Note',
+    'callout.tip': 'Tip',
+    'callout.important': 'Important',
+    'callout.warning': 'Warning',
+    'callout.caution': 'Caution',
   },
 
   id: {
@@ -422,6 +428,12 @@ export const STRINGS = {
     'error.saveFirst': 'Simpan dokumen ini dulu',
     'error.searchEmpty': 'Ketik sesuatu untuk dicari',
     'error.trash': 'File tidak bisa dipindahkan ke Recycle Bin',
+
+    'callout.note': 'Catatan',
+    'callout.tip': 'Tips',
+    'callout.important': 'Penting',
+    'callout.warning': 'Peringatan',
+    'callout.caution': 'Hati-hati',
   },
 };
 
