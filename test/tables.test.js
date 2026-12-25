@@ -104,6 +104,34 @@ test('a table in a quote keeps its marks', async () => {
   expect(app.state.source).toBe('> [!NOTE]\n> | Name | Price |\n> | --- | --- |\n> | Milk | 9 |\n\nEnd');
 });
 
+test('what comes right after a table is not a part of it', async () => {
+  for (const after of ['# Costs | 2024', '> a | b', '- a | b', '1. a | b', '<div>a | b</div>\n\nmore', '***', '```\na | b\n```']) {
+    const app = await boot(`${TABLE}\n${after}`);
+    await openTools(app);
+    await pick(app, 'sort', 'A to Z, small to large');
+    expect(app.state.source, after).toBe(`| Name | Price |\n| --- | --- |\n| Milk | 9 |\n| Tea | 12 |\n${after}`);
+    press(app, 'delete');
+    expect(app.state.source, after).toBe(after);
+  }
+}, 20000);
+
+test('a row without a line between its cells is one', async () => {
+  const app = await boot('a | b\n--|--\nz | 1\nlast\nb | 2');
+  await openTools(app);
+  await pick(app, 'sort', 'A to Z, small to large');
+  expect(app.state.source).toBe('| a | b |\n| --- | --- |\n| b | 2 |\n| last |  |\n| z | 1 |');
+});
+
+test('a table that starts on the line of a list item stays as it is', async () => {
+  for (const text of ['1. a | b\n   --|--\n   c | d', '- a | b\n  --|--\n  c | d', '> * a | b\n>   --|--\n>   c | d']) {
+    const app = await boot(text);
+    app.$('#doc table').dispatchEvent(new Event('pointerover', { bubbles: true }));
+    app.$('#handle-table').click();
+    await until(() => app.$('#toast').textContent === 'This table can only be changed in the source editor');
+    expect(app.$('#tablebar')?.hidden ?? true).toBe(true);
+  }
+});
+
 test('no tools for read-only files, in the editor and for HTML tables', async () => {
   const app = await boot(undefined, { files: { [FILE]: { text: TABLE, readOnly: 'file' } } });
   app.$('#doc table').dispatchEvent(new Event('pointerover', { bubbles: true }));

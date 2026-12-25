@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { openFile, saveNow, scheduleSave, reloadFromDisk } from './document.js';
 import { win, $, app, docEl, focusDocument, scroller, sourceEl, toast } from './dom.js';
-import { startBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
+import { startBlockEdit, stepSource, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
 import { initFileMenus } from './fileops.js';
 import { openFiles, pickFile, saveAs } from './files.js';
 import { openFind, closeFind, replaceEvery, replaceOne, runFind, stepFind, toggleCase, toggleReplace } from './find.js';
@@ -46,7 +46,7 @@ docEl.addEventListener('click', (e) => {
     e.preventDefault();
     return toggleTask(Number(cb.dataset.line));
   }
-  const copy = e.target.closest('.code-block .code-copy');
+  const copy = e.target.closest('[data-copy]');
   if (copy) {
     const code = copy.closest('.code-block').querySelector('code').textContent;
     navigator.clipboard.writeText(code).then(() => {
@@ -106,6 +106,8 @@ sourceEl.addEventListener('keydown', (e) => {
     e.preventDefault();
     e.stopPropagation();
     wrapSelection(sourceEl, e.key === 'b' ? '**' : '*');
+  } else if (e.ctrlKey && !e.altKey && /^[zy]$/i.test(e.key)) {
+    if (stepSource(e.key.toLowerCase() === 'z' && !e.shiftKey ? -1 : 1)) e.preventDefault();
   }
 });
 
@@ -308,6 +310,11 @@ document.addEventListener('contextmenu', (e) => {
 
 // ───────────────────────── boot ─────────────────────────
 
+// Files from outside, such as several chosen in Explorer, come as one event
+// each. Every one of them needs its tab, so they wait for each other.
+let opening;
+const openNext = (path) => (opening = opening.then(() => openFile(path, { newTab: true })).catch(console.error));
+
 async function init() {
   initHandles();
   applyShellStrings();
@@ -323,9 +330,11 @@ async function init() {
   initResizer($('#rz-toc'), 'tocW', -1, 160, 440);
   new ResizeObserver(() => fitWide()).observe(scroller);
   new ResizeObserver(() => fitTabs()).observe($('#tabs'));
+  let started;
+  opening = new Promise((done) => (started = done));
   try {
     win.onCloseRequested(onCloseRequested);
-    await listen('open-file', (e) => openFile(e.payload, { newTab: true }));
+    await listen('open-file', (e) => openNext(e.payload));
     listen('file-changed', (e) => {
       if (e.payload !== state.path) return;
       clearTimeout(changeTimer);
@@ -349,6 +358,7 @@ async function init() {
     console.error(e);
     if (!isOpen()) showWelcome();
   }
+  started();
   checkForUpdate();
 }
 

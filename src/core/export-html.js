@@ -3,7 +3,7 @@
 
 import { escapeHtml } from '../dom.js';
 import { slugify } from '../md.js';
-import { relativePath } from '../paths.js';
+import { decodeUri, relativePath } from '../paths.js';
 import { images } from './api.js';
 import { withExtension } from './saveas.js';
 import { splitWiki } from './wikilinks.js';
@@ -57,7 +57,7 @@ async function embedImages(doc, load) {
   );
   for (const { value } of attrs) {
     for (const [, path] of value.matchAll(LOCAL)) {
-      if (!found.has(path)) found.set(path, await load(decodeURIComponent(path)).catch(() => null));
+      if (!found.has(path)) found.set(path, await load(decodeUri(path)).catch(() => null));
     }
   }
   for (const { el, name, value } of attrs) {
@@ -67,7 +67,7 @@ async function embedImages(doc, load) {
     else el.removeAttribute(name);
   }
   for (const img of doc.querySelectorAll('img')) img.removeAttribute('loading');
-  return [...found].filter(([, uri]) => !uri).map(([path]) => decodeURIComponent(path));
+  return [...found].filter(([, uri]) => !uri).map(([path]) => decodeUri(path));
 }
 
 /** Leaves only what a reader needs of the rendered document. */
@@ -81,7 +81,7 @@ function clean(doc) {
     (katex.closest('.katex-display') ?? katex).replaceWith(math);
   }
   for (const a of doc.querySelectorAll('a.wikilink')) {
-    const { page, heading } = splitWiki(decodeURIComponent(a.getAttribute('href')));
+    const { page, heading } = splitWiki(decodeUri(a.getAttribute('href')));
     a.setAttribute('href', (page && encodeURI(withExtension(page))) + (heading && `#${encodeURIComponent(slugify(heading))}`));
   }
   // What the app adds for its own controls.

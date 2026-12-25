@@ -19,10 +19,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
 - Every save keeps a version of the document on your computer: 50 for each file and for 30 days, unless you change that in the settings, and 200 MB at most.
 - A Recent section in the sidebar and on the start screen: pinned files on top, the others by day, with actions to pin, remove and clear. Files that are gone are marked and can be looked for. The command palette lists recent files first.
-- The files in the sidebar have a menu: new file, new folder, rename (`F2`) and move to the Recycle Bin (`Del`). Folders can be renamed too. When a new name would break links, Noumark offers to update them.
+- The files in the sidebar have a menu: new file, new folder, rename (`F2`) and move to the Recycle Bin (`Del`). Folders can be renamed too. When a new name would break links, Noumark offers to update them, and it says so when it couldn't look at every file.
 - Search in the whole folder (`Ctrl+Shift+F`), in the sidebar. A click on a result opens the file at that line.
-- Links, in the sidebar: which files link to the open one, and every link in the folder that leads nowhere. A missing page can be created from there.
-- Find in the source editor: matches are marked in the Markdown, with or without case. Replace one or all of them (Ctrl+H); a version of the text is kept before "Replace all".
+- Links, in the sidebar: which files link to the open one, and every link in the folder that leads nowhere. A missing page can be created from there. If the folder is too large to check completely, a note says so.
+- Find in the source editor: matches are marked in the Markdown, with or without case. Replace one or all of them (Ctrl+H); a version of the text is kept before "Replace all", and Ctrl+Z takes it back.
 - Type / in the source editor to insert headings, lists, notes, tables, diagrams and more, and [[ to link to another page.
 - Paste an address over selected text to make a link, copied cells to make a table, and formatted text to get Markdown. Ctrl+Shift+V pastes only the text.
 - Paste or drop pictures into the source editor: they are stored in "assets" next to the document and linked.
@@ -43,13 +43,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Small text has more contrast in all light themes.
 - Spelling is checked while editing.
 - The settings have three pages: Look, Editing and General. New in them: spelling, the folder for pasted pictures, how many versions are kept and for how long, deleting all versions, and looking for a new version right now.
-- The question about a file that another program changed explains each choice and can show the differences. The text you don't choose stays in the version history.
+- The question about a file that another program changed explains each choice and can show the differences. The text you don't choose stays in the version history, and the question says so if that isn't possible.
 
 ### Security
 
 - Links in a document no longer start programs, scripts or shortcuts; these are shown in their folder instead.
 - Documents can no longer reach other computers through network paths in links or images, also not through a symbolic link.
-- Inline styles and forms in a document's HTML are removed.
+- Inline styles and forms in a document's HTML are removed, and it can't look like or open parts of the app.
 
 ### Fixed
 

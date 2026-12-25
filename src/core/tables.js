@@ -8,6 +8,7 @@
 
 const DELIMITER = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 const PREFIX = /^(?:[ \t]*>)*[ \t]*/;
+const ITEM = /^(?:[-+*]|\d{1,9}[.)])[ \t]/;
 
 /** Splits a row at the pipes that are not escaped. */
 export function splitCells(line) {
@@ -26,39 +27,33 @@ export function splitCells(line) {
 const alignOf = (cell) => (cell.startsWith(':') ? (cell.endsWith(':') ? 'center' : 'left') : cell.endsWith(':') ? 'right' : '');
 const fit = (cells, n) => Array.from({ length: n }, (_, i) => cells[i] ?? '');
 
-/** The table that covers line `at` (0-based), or null. */
-export function tableAt(source, at) {
-  const lines = source.split('\n');
-  const isRow = (i) => lines[i] !== undefined && lines[i].slice(lines[i].match(PREFIX)[0].length).includes('|');
-  // Walk up to the start of the block, then find the header and delimiter rows.
-  let top = at;
-  while (top > 0 && lines[top - 1].trim()) top--;
-  for (let head = top; head < lines.length - 1 && head <= at; head++) {
-    const prefix = lines[head].match(PREFIX)[0];
-    const rule = lines[head + 1].slice(lines[head + 1].match(PREFIX)[0].length);
-    const header = splitCells(lines[head].slice(prefix.length));
-    if (!(isRow(head) || isRow(head + 1)) || !DELIMITER.test(rule)) continue;
-    const align = splitCells(rule).map(alignOf);
-    if (align.length !== header.length) continue;
-    let end = head + 2;
-    while (end < lines.length && isRow(end)) end++;
-    if (at >= end) return null;
-    const text = (i) => lines[i].slice(lines[i].match(PREFIX)[0].length);
-    const width = [...text(head).trimEnd()].length;
-    const rows = [header, ...lines.slice(head + 2, end).map((_, i) => splitCells(text(head + 2 + i)))];
-    // GitHub does not show cells beyond the header's. They get a column of
-    // their own here, so that editing a table never deletes text.
-    const cols = Math.max(...rows.map((r) => r.length));
-    return {
-      start: head,
-      end,
-      prefix,
-      aligned: Array.from({ length: end - head }, (_, i) => [...text(head + i).trimEnd()].length).every((w) => w === width),
-      align: fit(align, cols),
-      rows: rows.map((r) => fit(r, cols)),
-    };
-  }
-  return null;
+/**
+ * The table on lines `start` to `end` (without that one). The renderer knows
+ * which lines those are: a heading or a quote right after a table is no row,
+ * even with a "|" in it. Null when the header is not alone on its line, as in a
+ * list item.
+ */
+export function tableAt(source, start, end) {
+  const lines = source.split('\n').slice(start, end);
+  if (lines.length < 2) return null;
+  const prefix = lines[0].match(PREFIX)[0];
+  const texts = lines.map((l) => l.slice(l.match(PREFIX)[0].length).trimEnd());
+  if (ITEM.test(texts[0]) || !DELIMITER.test(texts[1])) return null;
+  const [header, rule, ...body] = texts.map(splitCells);
+  if (rule.length !== header.length) return null;
+  const rows = [header, ...body];
+  // GitHub does not show cells beyond the header's. They get a column of
+  // their own here, so that editing a table never deletes text.
+  const cols = Math.max(...rows.map((r) => r.length));
+  const width = [...texts[0]].length;
+  return {
+    start,
+    end: start + lines.length,
+    prefix,
+    aligned: texts.every((s) => [...s].length === width),
+    align: fit(rule.map(alignOf), cols),
+    rows: rows.map((r) => fit(r, cols)),
+  };
 }
 
 // Chinese, Japanese, Korean and emoji take two columns in a monospaced font.
@@ -193,7 +188,7 @@ export function parseDelimited(text, sep) {
 /**
  * Rows from the clipboard when the text is clearly a table: at least two rows
  * with the same number of columns, two or more. Otherwise null, so ordinary
- * sentences with commas are pasted as they are.
+ * sentences with commas and lines of code are pasted as they are.
  */
 export function readRows(text) {
   if (text.length > 2_000_000) return null;
@@ -204,7 +199,9 @@ export function readRows(text) {
     if (rows.length < 2 || cols < 2 || rows.some((r) => r.length !== cols)) continue;
     // "Dear Ann, hello" and "Bye, Bob" also have one comma per line.
     const prose = sep === ',' && rows.some((r) => r.slice(1).some((c) => /^ \S/.test(c)));
-    if (!prose) return rows;
+    // "let a = 1;" and "Dear Sir," only end with one.
+    const endings = sep !== '\t' && rows.every((r) => !r.at(-1).trim());
+    if (!prose && !endings) return rows;
   }
   return null;
 }

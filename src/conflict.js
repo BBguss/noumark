@@ -7,7 +7,6 @@ import { inTurn } from './dialog.js';
 import { escapeHtml } from './dom.js';
 import { icon } from './icons.js';
 import { openModal } from './modal.js';
-import { prefs } from './prefs.js';
 import { t } from './strings.js';
 
 const MOST = 500; // rows of differences
@@ -23,20 +22,20 @@ function differences(disk, mine) {
 }
 
 /**
- * @param {{name: string, copy: string, mine: string, disk: string}} about  the
- *   name of the file, the name a copy would get, and both texts
+ * @param {{name: string, copy: string, mine: string, disk: string, kept: {text: boolean, before: boolean}}} about
+ *   the name of the file, the name a copy would get, both texts, and which of
+ *   them (mine, the one on disk) are in the version history
  * @returns {Promise<'mine' | 'disk' | 'copy' | null>}  null: decide later
  */
 export const askConflict = (about) => inTurn(() => show(about));
 
-function show({ name, copy, mine, disk }) {
+function show({ name, copy, mine, disk, kept }) {
   return new Promise((resolve) => {
     let choice = null;
     let open = false;
     const { card, close } = openModal('conflict', { label: t('conflict.title', { name }), onClose: () => resolve(choice) });
     const option = (id, symbol, text) =>
       `<button class="choice" data-choice="${id}">${icon(symbol, 17)}<span><b>${t(`conflict.${id}`)}</b><small>${escapeHtml(text)}</small></span></button>`;
-    const kept = prefs.historyVersions > 0;
     card.innerHTML = `
       <header class="set-head"><span>${icon('alert', 16)}${escapeHtml(t('conflict.title', { name }))}</span></header>
       <div class="conflict-body">
@@ -44,8 +43,8 @@ function show({ name, copy, mine, disk }) {
         <button class="link-btn" data-do="differences" aria-expanded="false">${t('conflict.show')}</button>
         <div class="conflict-diff"></div>
         <div class="choices">
-          ${option('mine', 'edit', t(kept ? 'conflict.mineKept' : 'conflict.mineOnly'))}
-          ${option('disk', 'reload', t(kept ? 'conflict.diskKept' : 'conflict.diskOnly'))}
+          ${option('mine', 'edit', t(kept.before ? 'conflict.mineKept' : 'conflict.mineOnly'))}
+          ${option('disk', 'reload', t(kept.text ? 'conflict.diskKept' : 'conflict.diskOnly'))}
           ${option('copy', 'copy', t('conflict.copyText', { name: copy }))}
         </div>
       </div>

@@ -1,12 +1,13 @@
 // Find in the document: on the page while reading, in the Markdown while
 // editing. Replacing works in the Markdown, so it opens the editor.
 
-import { history } from './core/api.js';
-import { applyToTextarea, compile, findAll, nearest, replaceAll, replaceNext } from './core/findreplace.js';
+import { compile, findAll, nearest, replaceAll, replaceNext } from './core/findreplace.js';
 import { $, borrowFocus, docEl, scroller, selectRange, smooth, sourceEl, toast } from './dom.js';
-import { closeHistory } from './history.js';
+import { changeSource } from './editing.js';
+import { closeHistory, keepVersion } from './history.js';
 import { setMode } from './layout.js';
 import { clearSource, sourceRanges } from './source-marks.js';
+import { prefs } from './prefs.js';
 import { isOpen, state } from './state.js';
 import { t } from './strings.js';
 
@@ -156,7 +157,7 @@ export function toggleReplace() {
 /** Puts a new text in the editor; the keys keep working where they were. */
 function change(text, selection) {
   const before = document.activeElement;
-  applyToTextarea(sourceEl, text, selection);
+  changeSource(text, selection);
   if (before !== sourceEl) before.focus({ preventScroll: true });
 }
 
@@ -173,10 +174,11 @@ export function replaceEvery() {
   if (!find.hits.length || sourceEl.readOnly) return;
   const { text, count } = replaceAll(sourceEl.value, query(), $('#replace-input').value);
   // A version of its own, so that the step can be taken back later too.
-  if (state.path) history.save(state.path, state.source, null, true).catch(console.error);
+  const kept = state.path && prefs.historyVersions && keepVersion(state.path, state.source);
   change(text, [sourceEl.selectionStart, sourceEl.selectionStart]);
   runFind(false);
   toast(t('find.replaced', { n: count }));
+  if (kept) kept.then((k) => k.text || toast(t('find.replacedOnly', { n: count })));
 }
 
 let later;

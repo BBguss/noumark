@@ -79,6 +79,15 @@ test('the viewer closes when its picture is gone', async () => {
   await until(() => app.$('#viewer').hidden);
 });
 
+test('no page is called missing when not every file is listed', async () => {
+  for (const [part, marked] of [[{}, 1], [{ truncated: true }, 0], [{ deeper: true }, 0]]) {
+    const list = () => ({ truncated: false, deeper: false, files: [{ path: FILE, rel: 'a.md' }], ...part });
+    const app = await boot('[[Far away]]', { commands: { list_markdown: list } });
+    await until(() => app.$('#tree .t-file'));
+    expect(document.querySelectorAll('#doc a.missing'), JSON.stringify(part)).toHaveLength(marked);
+  }
+});
+
 test('links to pages that do not exist are marked, and a click creates the page', async () => {
   const app = await boot('[[Known]] and [[sub/Deep]] and [[New idea#Part|this]]', { files: { [FILE]: '[[Known]] and [[sub/Deep]] and [[New idea#Part|this]]', 'C:\\notes\\known.md': 'x', 'C:\\notes\\x\\sub\\deep.md': 'x' } });
   await until(() => app.$('#doc a.missing'));

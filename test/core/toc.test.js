@@ -26,6 +26,14 @@ test('a refresh changes only the block, and nothing when it is up to date', () =
   for (const a of document.querySelectorAll('li a')) expect(document.getElementById(`user-content-${decodeURI(a.getAttribute('href').slice(1))}`)).not.toBeNull();
 });
 
+test('an example in code never ends a block that is still open', () => {
+  for (const code of ['```html\n<!-- toc -->\n<!-- /toc -->\n```', '```\n<!-- /toc -->\n```', '    <!-- toc -->\n    <!-- /toc -->', 'text\n\n\t<!-- /toc -->']) {
+    const source = `<!-- toc -->\n\nmy text\n\n${code}\n\nmore\n`;
+    expect(findTocs(source), code).toEqual([]);
+    expect(findTocs(source + '<!-- toc -->\n<!-- /toc -->\n'), code).toHaveLength(1);
+  }
+});
+
 test('comments in code and blocks without an end are left alone', () => {
   const source = '```html\n<!-- toc -->\n<!-- /toc -->\n```\n\n<!-- toc -->\ntext';
   expect(findTocs(source)).toEqual([]);

@@ -8,7 +8,7 @@ import { fitView, mediaList, panView, settle, viewTransform, zoomView } from './
 import { borrowFocus, docEl, escapeHtml, toast } from './dom.js';
 import { icon } from './icons.js';
 import { openMenu } from './menu.js';
-import { basename, dirname } from './paths.js';
+import { basename, decodeUri, dirname } from './paths.js';
 import { state } from './state.js';
 import { t } from './strings.js';
 
@@ -31,7 +31,7 @@ const addressOf = (img) => img.currentSrc || img.src;
 /** The file a picture comes from, or null for one from the web. */
 function fileOf(img) {
   const path = addressOf(img).match(LOCAL)?.[1];
-  return path ? decodeURIComponent(path) : null;
+  return path ? decodeUri(path) : null;
 }
 
 function describe(el) {

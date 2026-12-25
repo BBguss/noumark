@@ -26,7 +26,7 @@ function exists(page) {
 
 export function markMissing() {
   // Without the whole list, a page that is there could be called missing.
-  const complete = state.path && state.files.length && !state.truncated;
+  const complete = state.path && state.files.length && !state.truncated && !state.deeper;
   for (const a of docEl.querySelectorAll('a.wikilink')) {
     const { page } = splitWiki(decodeUri(a.getAttribute('href') ?? ''));
     const missing = !!complete && !!page && !exists(page);

@@ -56,6 +56,16 @@ test('formulas become MathML, and links between pages keep working', async () =>
   expect([...page.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['My%20page.md#part-one', 'b.md', '#title-']);
 });
 
+test('addresses that are not valid are exported as they are', async () => {
+  const { exportHtml } = await import('../../src/core/export-html.js');
+  const { render } = await import('../../src/md.js');
+  const doc = document.createElement('div');
+  doc.innerHTML = render('<a class="wikilink" href="%">a</a> [[100% done]] <img src="http://docimg.localhost/%zz">').html;
+  const { html, missing } = await exportHtml({ doc, title: 'a', css: '', load: () => Promise.reject('gone') });
+  expect(html).toContain('href="100%25%20done.md"');
+  expect(missing).toEqual(['%zz']);
+});
+
 test('only the rules for documents are taken from the style sheets', async () => {
   const { documentCss } = await import('../../src/core/export-html.js');
   const style = document.createElement('style');

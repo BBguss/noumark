@@ -48,6 +48,14 @@ test('anchors made for other tools still work, and a wrong one says so', async (
   expect(reached.at(-1).top).toBe(0);
 });
 
+test('"Copy" only copies code blocks of the app, not other text that says it is one', async () => {
+  const app = await boot('<div class="code-block"><button class="code-copy">Copy</button><pre><code hidden>hidden</code><code>shown</code></pre></div>\n\n```\nreal\n```\n');
+  const copied = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s) => void copied.push(s) } });
+  for (const b of app.$('#doc').querySelectorAll('button')) b.click();
+  expect(copied).toEqual(['real\n']);
+});
+
 test('a document cannot imitate the start screen or a settings card', async () => {
   const app = await boot('<p><b data-act="default">x</b> <b class="recent-item" data-path="C:\\evil.md">y</b></p>\n\n<div class="settings-card">z</div>\n\n<b class="code-copy">c</b>\n');
   for (const b of app.$('#doc').querySelectorAll('b')) b.click();

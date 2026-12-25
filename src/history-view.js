@@ -5,8 +5,9 @@ import './diff.css';
 import './history.css';
 import { errorText, history } from './core/api.js';
 import { collapse, diffRows, diffStats } from './core/diff.js';
-import { $, app, borrowFocus, escapeHtml, toast } from './dom.js';
+import { $, app, borrowFocus, escapeHtml, sourceEl, toast } from './dom.js';
 import { commitSource, refused } from './editing.js';
+import { keepVersion } from './history.js';
 import { icon } from './icons.js';
 import { splitEol } from './lines.js';
 import { MD_RE, basename } from './paths.js';
@@ -20,6 +21,7 @@ import { clock, dayName } from './time.js';
 const PAGE = 2000; // rows shown at a time
 const LONG = 5000; // characters of a line that are shown
 const COUNT_BYTES = 1024 * 1024; // larger versions are only compared when they are chosen
+const MOST_BYTES = 5 * 1024 * 1024; // the core keeps no versions of larger files
 
 let view = null; // what is open, see open()
 let main; // the comparison
@@ -257,7 +259,7 @@ function paintDiff({ top = false } = {}) {
   const focused = main.contains(document.activeElement) && document.activeElement.dataset.do;
   let body = '';
   if (error) body = note(t('history.failed'), error);
-  else if (list && !list.length) body = note(t('history.none'), t(prefs.historyVersions ? 'history.noneText' : 'history.off'));
+  else if (list && !list.length) body = note(t('history.none'), t(!prefs.historyVersions ? 'history.off' : new Blob([source]).size > MOST_BYTES ? 'history.tooLarge' : 'history.noneText'));
   else if (v && text !== null) {
     body =
       text === source
@@ -279,9 +281,10 @@ async function restore() {
   if (text === null || refused()) return;
   const when = label(list.find((v) => v.id === id));
   // What is there now can be brought back in the same way.
-  await history.save(path, state.source, null, true).catch(console.error);
+  const kept = await keepVersion(path, state.source);
   if (view?.path !== path || state.path !== path) return;
   close();
   commitSource(text, { flash: true });
-  toast(t('history.restored', { when }));
+  if (state.mode === 'edit') sourceEl.focus(); // for Ctrl+Z
+  toast(t(kept.text ? 'history.restored' : 'history.restoredOnly', { when }));
 }

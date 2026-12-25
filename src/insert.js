@@ -2,10 +2,10 @@
 // to link to. The focus stays in the text, so one can go on typing.
 
 import { samePath } from './core/documents.js';
-import { applyToTextarea } from './core/findreplace.js';
 import { applyItem, filterItems, itemLabel, slashContext } from './core/insert-menu.js';
 import { inFence } from './core/smart-paste.js';
 import { escapeHtml, sourceEl } from './dom.js';
+import { changeSource } from './editing.js';
 import { floatAt } from './float.js';
 import { icon } from './icons.js';
 import { choosePicture } from './paste.js';
@@ -123,14 +123,14 @@ function pick(i) {
   if (kind === 'page') {
     const link = `[[${page}]]`;
     const end = value.startsWith(']]', to) ? to + 2 : to;
-    return applyToTextarea(sourceEl, value.slice(0, from) + link + value.slice(end), [from + link.length, from + link.length]);
+    return changeSource(value.slice(0, from) + link + value.slice(end), [from + link.length, from + link.length]);
   }
   const next = applyItem(value, { from, to }, item, { headings: state.toc });
   if (next) {
-    applyToTextarea(sourceEl, next.text, next.selection);
+    changeSource(next.text, next.selection);
     return detect(); // "Link to a page" goes on with the list of pages
   }
-  applyToTextarea(sourceEl, value.slice(0, from) + value.slice(to), [from, from]);
+  changeSource(value.slice(0, from) + value.slice(to), [from, from]);
   if (item.id === 'image') choosePicture();
 }
 

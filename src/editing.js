@@ -2,9 +2,11 @@
 
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { applyToTextarea } from './core/findreplace.js';
+import { addStep, takeStep } from './core/textsteps.js';
 import { isDirty, scheduleSave, reloadFromDisk } from './document.js';
 import { docEl, setText, sourceEl, toast } from './dom.js';
 import { createFormatBar } from './format.js';
+import { moveOffsets } from './lines.js';
 import { dirname } from './paths.js';
 import { prefs } from './prefs.js';
 import { renderDoc } from './render.js';
@@ -126,12 +128,37 @@ export function endSession() {
   if (state.source !== state.sessionStart) remember(state.sessionStart);
 }
 
+/** Changes the text in the source editor so that Ctrl+Z takes it back. */
+export function changeSource(next, selection) {
+  const before = sourceEl.value;
+  if (!applyToTextarea(sourceEl, next, selection)) state.steps = addStep(state.steps, before, next);
+}
+
+/** The same from elsewhere: cursor, scroll position and focus stay. */
+function changeSourceInPlace(next) {
+  const { value, selectionStart, selectionEnd, scrollTop } = sourceEl;
+  const focused = document.activeElement;
+  changeSource(next, moveOffsets(value, next, [selectionStart, selectionEnd]));
+  sourceEl.scrollTop = scrollTop;
+  if (focused !== sourceEl) focused.focus({ preventScroll: true });
+}
+
+/** Undo (-1) or redo (1) in the source editor, if the last change replaced the whole text. */
+export function stepSource(by) {
+  const next = takeStep(state.steps, sourceEl.value, by);
+  if (!next) return false;
+  state.steps = next;
+  setText(sourceEl, next.texts[next.at]);
+  sourceEl.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
 // Every edit made in the rendered document goes through here so it can be undone.
 export function commitSource(next, { flash = false } = {}) {
   if (next === state.source) return;
-  if (state.mode === 'read') remember(state.source);
+  if (state.mode === 'edit') changeSourceInPlace(next);
+  else remember(state.source);
   state.source = next;
-  if (state.mode === 'edit') setText(sourceEl, next);
   scheduleSave(true);
   renderDoc({ flash });
 }
@@ -145,8 +172,7 @@ export async function updateToc() {
   if (!findTocs(source).length) return toast(t('toc.none'));
   const next = refreshTocs(source, state.toc);
   if (next === source) return toast(t('toc.same'));
-  if (state.mode === 'edit') applyToTextarea(sourceEl, next);
-  else commitSource(next);
+  commitSource(next);
   toast(t('toc.updated'));
 }
 

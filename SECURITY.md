@@ -26,7 +26,7 @@ You'll get an acknowledgement within 3 working days. We'll keep you informed whi
 
 Noumark renders Markdown, which can contain HTML, from files you open. The design assumes that a document can be hostile:
 
-- **Sanitised output.** All rendered HTML passes through [DOMPurify](https://github.com/cure53/DOMPurify). Scripts, event handlers, forms and inline `style` attributes are removed (only table alignment and the layout of formulas are kept).
+- **Sanitised output.** All rendered HTML passes through [DOMPurify](https://github.com/cure53/DOMPurify). Scripts, event handlers, forms and inline `style` attributes are removed (only table alignment and the layout of formulas are kept). HTML in a document can't take the look of the app's panels and dialogs, or open them.
 - **Content Security Policy.** The webview only runs the app's own scripts (`script-src 'self'`), so injected inline scripts can't execute.
 - **Mermaid** runs with `securityLevel: 'strict'`.
 - **Restricted IPC.** The frontend can only call the commands listed in `src-tauri/src/main.rs` and the permissions in `src-tauri/capabilities/default.json`.

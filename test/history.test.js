@@ -19,7 +19,10 @@ async function boot({ text = 'New\n', versions = [], ...more } = {}) {
     commands: {
       history_list: () => store.map(({ content, ...v }) => v),
       history_read: ({ id }) => store.find((v) => v.id === id)?.content ?? Promise.reject({ kind: 'gone', message: 'gone' }),
-      history_save: ({ content, manual }) => void store.unshift({ id: `new${store.length}.md`, time: Date.now(), kind: manual ? 'manual' : 'auto', size: content.length, content }),
+      history_save({ content, manual }) {
+        store.unshift({ id: `new${store.length}.md`, time: Date.now(), kind: manual ? 'manual' : 'auto', size: content.length, content });
+        return { text: 'kept', before: null };
+      },
       ...more.commands,
     },
   });
@@ -85,6 +88,27 @@ test('restoring keeps the text from before as a version', async () => {
   app.key('z', { ctrlKey: true });
   await until(() => app.onDisk(FILE) === 'New\n');
 });
+
+test('restoring in the source editor can be undone, and says when no version was kept', async () => {
+  for (const history_save of [() => ({ text: 'off', before: null }), () => Promise.reject('disk full')]) {
+    const app = await boot({ versions: [[5 * MIN, 'Old\n']], commands: { history_save } });
+    app.key('e', { ctrlKey: true });
+    await open(app);
+    app.$('[data-do="restore"]').click();
+    await until(() => app.onDisk(FILE) === 'Old\n');
+    expect(app.$('#toast').textContent).toMatch(/\. The text from before is not in the version history, only Ctrl\+Z brings it back\.$/);
+    expect(document.activeElement).toBe(app.$('#source'));
+    app.key('z', { ctrlKey: true }, app.$('#source'));
+    expect(app.$('#source').value).toBe('New\n');
+    await until(() => app.onDisk(FILE) === 'New\n');
+  }
+});
+
+test('says that a file is too large for versions', async () => {
+  const app = await boot({ text: `${'x'.repeat(1023)}\n`.repeat(5 * 1024 + 1) });
+  await open(app);
+  expect(app.$('.hist-empty').textContent).toContain('No versions are kept of files over 5 MB.');
+}, 20000);
 
 test('a read-only file can be compared but not changed', async () => {
   const app = await boot({ files: { [FILE]: { text: 'New\n', readOnly: 'attribute' } }, versions: [[5 * MIN, 'Old\n']] });
