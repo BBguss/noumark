@@ -7,8 +7,9 @@
 
 import { inFence } from './smart-paste.js';
 
-const OPEN = /^[ \t]*<!--[ \t]*toc[ \t]*-->[ \t]*$/i;
-const CLOSE = /^[ \t]*<!--[ \t]*\/toc[ \t]*-->[ \t]*$/i;
+// With four spaces or more it is an example, not a comment.
+const OPEN = /^ {0,3}<!--[ \t]*toc[ \t]*-->[ \t]*$/i;
+const CLOSE = /^ {0,3}<!--[ \t]*\/toc[ \t]*-->[ \t]*$/i;
 
 const label = (text) => text.replace(/[\\[\]*_`<>]/g, '\\$&').trim();
 
@@ -41,10 +42,10 @@ export function findTocs(source) {
   let open = -1;
   let offset = 0;
   lines.forEach((line, i) => {
-    if (OPEN.test(line) && !inFence(source, offset)) open = i;
-    else if (open >= 0 && CLOSE.test(line)) {
-      out.push({ a: open, b: i + 1 });
-      open = -1;
+    const opens = OPEN.test(line);
+    if ((opens || CLOSE.test(line)) && !inFence(source, offset)) {
+      if (!opens && open >= 0) out.push({ a: open, b: i + 1 });
+      open = opens ? i : -1;
     }
     offset += line.length + 1;
   });
