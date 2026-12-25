@@ -8,6 +8,7 @@ import { updateNav, scrollToId } from './navigation.js';
 import { basename } from './paths.js';
 import { renderDoc } from './render.js';
 import { state } from './state.js';
+import { t } from './strings.js';
 import { loadTree } from './tree.js';
 
 export async function openFile(path, opts = {}) {
@@ -15,7 +16,7 @@ export async function openFile(path, opts = {}) {
   try {
     text = await invoke('read_file', { path });
   } catch (e) {
-    toast(`Cannot open file: ${e}`);
+    toast(t('open.failed', { error: e }));
     return;
   }
   if (state.blockEdit) commitBlockEdit();
@@ -55,7 +56,7 @@ export async function openFile(path, opts = {}) {
 export function setSaveState(s) {
   const el = $('#save-state');
   el.dataset.state = s;
-  el.textContent = { editing: 'Editing…', saved: 'Saved', error: 'Save failed' }[s] || '';
+  el.textContent = s ? t(`save.${s}`) : '';
   if (s === 'saved') setTimeout(() => el.dataset.state === 'saved' && setSaveState(''), 1600);
 }
 
@@ -78,7 +79,7 @@ export async function save() {
     setSaveState('saved');
   } catch (e) {
     setSaveState('error');
-    toast(`Save failed: ${e}`);
+    toast(t('save.failed', { error: e }));
   }
 }
 
@@ -115,5 +116,5 @@ export async function reloadFromDisk() {
     sourceEl.scrollTop = scrollTop;
   }
   renderDoc({ flash: true });
-  toast('Updated — file changed on disk');
+  toast(t('disk.updated'));
 }

@@ -7,6 +7,7 @@ import { createFormatBar } from './format.js';
 import { dirname } from './paths.js';
 import { renderDoc } from './render.js';
 import { state, sourceLines } from './state.js';
+import { t } from './strings.js';
 
 function autosize(ta) {
   ta.style.height = 'auto';
@@ -24,7 +25,7 @@ export function startBlockEdit(el) {
   ta.value = original;
   const hint = document.createElement('div');
   hint.className = 'block-hint';
-  hint.innerHTML = '<span>Editing Markdown</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> save · <kbd>Esc</kbd> cancel</span>';
+  hint.innerHTML = `<span>${t('editor.block')}</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> ${t('editor.save')} · <kbd>Esc</kbd> ${t('editor.cancel')}</span>`;
   wrap.append(ta, hint);
   el.replaceWith(wrap);
   state.blockEdit = { a, b, original, ta, wrap, el };
@@ -99,17 +100,17 @@ export function commitSource(next, { flash = false } = {}) {
   renderDoc({ flash });
 }
 
-function stepHistory(from, to, label) {
+function stepHistory(from, to, nothing) {
   const prev = from.pop();
-  if (prev === undefined) return toast(`Nothing to ${label.toLowerCase()}`);
+  if (prev === undefined) return toast(t(nothing));
   to.push(state.source);
   state.source = prev;
   scheduleSave(true);
   renderDoc({ flash: true });
 }
 
-export const undo = () => stepHistory(state.undo, state.redo, 'Undo');
-export const redo = () => stepHistory(state.redo, state.undo, 'Redo');
+export const undo = () => stepHistory(state.undo, state.redo, 'undo.nothing');
+export const redo = () => stepHistory(state.redo, state.undo, 'redo.nothing');
 
 export const fmtbar = createFormatBar({
   docEl,
@@ -122,7 +123,7 @@ export const fmtbar = createFormatBar({
       multiple: false,
       directory: false,
       defaultPath: state.path ? dirname(state.path) : undefined,
-      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'avif'] }],
+      filters: [{ name: t('open.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'avif'] }],
     }).catch(() => null),
   editBlock: (el) => startBlockEdit(el),
   toast,

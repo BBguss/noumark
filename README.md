@@ -122,6 +122,7 @@ noumark/
 │  ├─ md.js, render.js   Markdown pipeline (markdown-it, sanitising) and the page
 │  ├─ editing.js         block editor, tasks, undo; format.js + srcmap.js: toolbar
 │  ├─ layout.js          modes, theme, zoom, widths; theme.js: presets
+│  ├─ strings.js         interface text in English and Indonesian
 │  ├─ …                  tree, outline, palette, find, settings, navigation, welcome
 │  ├─ icons.js           inline SVG icon set
 │  └─ style.css          design tokens and all styles

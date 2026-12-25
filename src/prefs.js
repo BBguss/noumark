@@ -19,6 +19,7 @@ export const store = {
 };
 
 export const DEFAULTS = {
+  lang: 'en',
   theme: 'system',
   light: 'paper',
   dark: 'graphite',

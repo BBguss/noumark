@@ -3,11 +3,12 @@
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openFile } from './document.js';
 import { store } from './prefs.js';
+import { t } from './strings.js';
 
 export async function pickFile() {
   const p = await openDialog({
     multiple: false,
-    filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'mdown', 'mkd'] }, { name: 'All files', extensions: ['*'] }],
+    filters: [{ name: t('open.markdown'), extensions: ['md', 'markdown', 'mdown', 'mkd'] }, { name: t('open.all'), extensions: ['*'] }],
   });
   if (p) openFile(p);
 }

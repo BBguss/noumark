@@ -2,6 +2,7 @@
 
 import { $, docEl, scroller } from './dom.js';
 import { state } from './state.js';
+import { t } from './strings.js';
 
 const find = { ranges: [], idx: 0 };
 
@@ -30,8 +31,8 @@ export function runFind(jump = true) {
     const walker = document.createTreeWalker(docEl, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const n = walker.currentNode;
-      const t = n.data.toLowerCase();
-      for (let i = t.indexOf(q); i !== -1; i = t.indexOf(q, i + q.length)) {
+      const text = n.data.toLowerCase();
+      for (let i = text.indexOf(q); i !== -1; i = text.indexOf(q, i + q.length)) {
         const r = new Range();
         r.setStart(n, i);
         r.setEnd(n, i + q.length);
@@ -47,7 +48,7 @@ export function runFind(jump = true) {
 
 function showMatch(scroll = true) {
   const n = find.ranges.length;
-  $('#find-count').textContent = $('#find-input').value ? (n ? `${find.idx + 1} / ${n}` : 'No results') : '';
+  $('#find-count').textContent = $('#find-input').value ? (n ? `${find.idx + 1} / ${n}` : t('find.none')) : '';
   if (!n) return;
   const r = find.ranges[find.idx];
   CSS.highlights?.set('find-current', new Highlight(r));

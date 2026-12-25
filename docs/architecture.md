@@ -65,6 +65,7 @@ Mermaid is imported lazily, only when a document contains a diagram.
 | `layout.js`, `settings.js` | Modes, theme, zoom and widths; the settings panel |
 | `tree.js`, `palette.js`, `find.js`, `navigation.js`, `welcome.js` | Sidebar, command palette, find, history and links, start screen |
 | `dom.js`, `paths.js` | Shared element handles and small helpers |
+| `strings.js` | All interface text, in English and Indonesian; `t('key')` in code, `data-i18n*` attributes in markup |
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.
 - **Block editing** replaces one rendered block with a textarea that holds `lines[start:end]`. When you commit, it splices the edited lines back into the source, saves and re-renders.

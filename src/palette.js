@@ -12,49 +12,52 @@ import { MD_RE, basename } from './paths.js';
 import { store, prefs } from './prefs.js';
 import { openSettings } from './settings.js';
 import { state } from './state.js';
-import { LIGHT, DARK, ACCENTS, WIDTHS } from './theme.js';
+import { t, LANGS } from './strings.js';
+import { LIGHT, DARK, ACCENTS, FONTS, WIDTHS } from './theme.js';
 
-const commands = [
-  { id: 'open', title: 'Open file…', key: 'Ctrl O', icon: 'open', run: pickFile },
-  { id: 'edit', title: 'Toggle edit source', key: 'Ctrl E', icon: 'edit', run: () => setMode(state.mode === 'edit' ? 'read' : 'edit') },
-  { id: 'sidebar', title: 'Toggle file sidebar', key: 'Ctrl B', icon: 'sidebar', run: () => toggleSidebar() },
-  { id: 'outline', title: 'Toggle outline', key: 'Ctrl \\', icon: 'outline', run: () => toggleOutline() },
-  { id: 'theme', title: 'Cycle theme (system / light / dark)', key: 'Ctrl T', icon: 'sun', run: cycleTheme },
-  { id: 'focus', title: 'Focus mode', key: 'Ctrl .', icon: 'focus', run: toggleFocus },
-  { id: 'find', title: 'Find in document', key: 'Ctrl F', icon: 'search', run: openFind },
-  { id: 'settings', title: 'Settings — themes, fonts & layout', key: 'Ctrl ,', icon: 'settings', run: () => openSettings() },
-  { id: 'width', title: 'Cycle content width', icon: 'width', run: cycleWidth },
-  { id: 'wider', title: 'Wider content', key: 'Ctrl ]', icon: 'width', run: () => stepWidth(1) },
-  { id: 'narrower', title: 'Narrower content', key: 'Ctrl [', icon: 'width', run: () => stepWidth(-1) },
-  ...WIDTHS.map(([id, name, w]) => ({ id: `width-${id}`, title: `Content width: ${name}`, icon: 'width', run: () => setWidth(w) })),
-  ...['Sans', 'Serif', 'Mono'].map((f) => ({ id: `font-${f}`, title: `Reading font: ${f}`, icon: 'type', run: () => setPref('font', f.toLowerCase()) })),
-  ...Object.entries(LIGHT).map(([id, t]) => ({ id: `light-${id}`, title: `Light theme: ${t.name}`, icon: 'sun', run: () => setPref('light', id, { theme: 'light' }) })),
-  ...Object.entries(DARK).map(([id, t]) => ({ id: `dark-${id}`, title: `Dark theme: ${t.name}`, icon: 'moon', run: () => setPref('dark', id, { theme: 'dark' }) })),
-  ...Object.keys(ACCENTS).map((a) => ({ id: `accent-${a}`, title: `Accent colour: ${a[0].toUpperCase() + a.slice(1)}`, icon: 'palette', run: () => setPref('accent', a) })),
-  { id: 'zoomin', title: 'Zoom in', key: 'Ctrl +', icon: 'zoomIn', run: () => setZoom(prefs.zoom + 10) },
-  { id: 'zoomout', title: 'Zoom out', key: 'Ctrl -', icon: 'zoomOut', run: () => setZoom(prefs.zoom - 10) },
-  { id: 'zoomreset', title: 'Reset zoom', key: 'Ctrl 0', icon: 'search', run: () => setZoom(100) },
-  { id: 'reload', title: 'Reload from disk', key: 'F5', icon: 'reload', run: () => reloadFromDisk() },
-  { id: 'reveal', title: 'Reveal in File Explorer', icon: 'folder', run: () => state.path && invoke('reveal', { path: state.path }) },
-  { id: 'copypath', title: 'Copy file path', icon: 'copy', run: () => state.path && navigator.clipboard.writeText(state.path).then(() => toast('Path copied')) },
-  { id: 'default', title: 'Set Noumark as default Markdown app', icon: 'star', run: () => invoke('open_external', { target: 'ms-settings:defaultapps' }) },
+// Built on every use, so titles follow the language.
+const commands = () => [
+  { title: t('cmd.open'), key: 'Ctrl O', icon: 'open', run: pickFile },
+  { title: t('cmd.edit'), key: 'Ctrl E', icon: 'edit', run: () => setMode(state.mode === 'edit' ? 'read' : 'edit') },
+  { title: t('cmd.sidebar'), key: 'Ctrl B', icon: 'sidebar', run: toggleSidebar },
+  { title: t('cmd.outline'), key: 'Ctrl \\', icon: 'outline', run: toggleOutline },
+  { title: t('cmd.theme'), key: 'Ctrl T', icon: 'sun', run: cycleTheme },
+  { title: t('cmd.focus'), key: 'Ctrl .', icon: 'focus', run: toggleFocus },
+  { title: t('cmd.find'), key: 'Ctrl F', icon: 'search', run: openFind },
+  { title: t('cmd.settings'), key: 'Ctrl ,', icon: 'settings', run: openSettings },
+  { title: t('cmd.width'), icon: 'width', run: cycleWidth },
+  { title: t('cmd.wider'), key: 'Ctrl ]', icon: 'width', run: () => stepWidth(1) },
+  { title: t('cmd.narrower'), key: 'Ctrl [', icon: 'width', run: () => stepWidth(-1) },
+  ...WIDTHS.map(([id, w]) => ({ title: t('cmd.widthPreset', { name: t(`width.${id}`) }), icon: 'width', run: () => setWidth(w) })),
+  ...FONTS.map((f) => ({ title: t('cmd.font', { name: t(`font.${f}`) }), icon: 'type', run: () => setPref('font', f) })),
+  ...Object.entries(LIGHT).map(([id, p]) => ({ title: t('cmd.light', p), icon: 'sun', run: () => setPref('light', id, { theme: 'light' }) })),
+  ...Object.entries(DARK).map(([id, p]) => ({ title: t('cmd.dark', p), icon: 'moon', run: () => setPref('dark', id, { theme: 'dark' }) })),
+  ...Object.keys(ACCENTS).map((a) => ({ title: t('cmd.accent', { name: t(`accent.${a}`) }), icon: 'palette', run: () => setPref('accent', a) })),
+  ...Object.entries(LANGS).map(([id, name]) => ({ title: t('cmd.language', { name }), icon: 'type', run: () => setPref('lang', id) })),
+  { title: t('cmd.zoomIn'), key: 'Ctrl +', icon: 'zoomIn', run: () => setZoom(prefs.zoom + 10) },
+  { title: t('cmd.zoomOut'), key: 'Ctrl -', icon: 'zoomOut', run: () => setZoom(prefs.zoom - 10) },
+  { title: t('cmd.zoomReset'), key: 'Ctrl 0', icon: 'search', run: () => setZoom(100) },
+  { title: t('cmd.reload'), key: 'F5', icon: 'reload', run: () => reloadFromDisk() },
+  { title: t('cmd.reveal'), icon: 'folder', run: () => state.path && invoke('reveal', { path: state.path }) },
+  { title: t('cmd.copyPath'), icon: 'copy', run: () => state.path && navigator.clipboard.writeText(state.path).then(() => toast(t('cmd.pathCopied'))) },
+  { title: t('cmd.default'), icon: 'star', run: () => invoke('open_external', { target: 'ms-settings:defaultapps' }) },
 ];
 
 export const palette = { items: [], idx: 0 };
 
 function fuzzy(q, s) {
-  const t = s.toLowerCase();
+  const text = s.toLowerCase();
   let qi = 0;
   let score = 0;
   let last = -2;
-  for (let i = 0; i < t.length && qi < q.length; i++) {
-    if (t[i] !== q[qi]) continue;
+  for (let i = 0; i < text.length && qi < q.length; i++) {
+    if (text[i] !== q[qi]) continue;
     score += i === last + 1 ? 3 : 1;
-    if (i === 0 || /[\s/_\-.]/.test(t[i - 1])) score += 2;
+    if (i === 0 || /[\s/_\-.]/.test(text[i - 1])) score += 2;
     last = i;
     qi++;
   }
-  return qi === q.length ? score - t.length * 0.01 : -1;
+  return qi === q.length ? score - text.length * 0.01 : -1;
 }
 
 function rank(list, q, key) {
@@ -70,7 +73,7 @@ function rank(list, q, key) {
 function paletteItems(raw) {
   const q = raw.trim().toLowerCase();
   if (q.startsWith('>')) {
-    return rank(commands, q.slice(1).trim(), (c) => c.title).map((c) => ({ icon: c.icon, title: c.title, key: c.key, run: c.run }));
+    return rank(commands(), q.slice(1).trim(), (c) => c.title).map((c) => ({ icon: c.icon, title: c.title, key: c.key, run: c.run }));
   }
   if (q.startsWith('#')) {
     return rank(state.toc, q.slice(1).trim(), (h) => h.text).map((h) => ({
@@ -95,8 +98,8 @@ function paletteItems(raw) {
   }));
   if (q) {
     items.push(
-      ...rank(state.toc, q, (h) => h.text).slice(0, 8).map((h) => ({ icon: 'hash', title: h.text, sub: 'Heading', run: () => scrollToId(h.id) })),
-      ...rank(commands, q, (c) => c.title).slice(0, 5).map((c) => ({ icon: c.icon, title: c.title, key: c.key, sub: 'Command', run: c.run })),
+      ...rank(state.toc, q, (h) => h.text).slice(0, 8).map((h) => ({ icon: 'hash', title: h.text, sub: t('palette.heading'), run: () => scrollToId(h.id) })),
+      ...rank(commands(), q, (c) => c.title).slice(0, 5).map((c) => ({ icon: c.icon, title: c.title, key: c.key, sub: t('palette.command'), run: c.run })),
     );
   }
   return items;
@@ -124,7 +127,7 @@ export function updatePalette() {
 export function drawPalette() {
   const list = $('#palette-list');
   if (!palette.items.length) {
-    list.innerHTML = '<div class="pal-empty">Nothing found</div>';
+    list.innerHTML = `<div class="pal-empty">${t('palette.empty')}</div>`;
     return;
   }
   list.innerHTML = palette.items

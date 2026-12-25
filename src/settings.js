@@ -2,16 +2,16 @@
 
 import { $, app, toast } from './dom.js';
 import { icon } from './icons.js';
-import { widthLabel, applyLayout, setWidth, applyTheme, setPref } from './layout.js';
-import { DEFAULTS, prefs, savePref } from './prefs.js';
-import { LIGHT, DARK, ACCENTS, WIDTHS, WIDTH_MIN, WIDTH_MAX } from './theme.js';
+import { widthLabel, setWidth, setPref } from './layout.js';
+import { DEFAULTS, prefs } from './prefs.js';
+import { t, LANGS } from './strings.js';
+import { LIGHT, DARK, ACCENTS, FONTS, WIDTHS, WIDTH_MIN, WIDTH_MAX } from './theme.js';
 
 function resetPrefs() {
-  for (const [k, v] of Object.entries(DEFAULTS)) if (k !== 'zoom') savePref(k, v);
-  applyTheme();
-  applyLayout();
-  syncSettings();
-  toast('Settings reset to defaults');
+  // Zoom and language stay: resetting the look should not change either.
+  const { zoom, lang, theme, ...rest } = DEFAULTS;
+  setPref('theme', theme, rest);
+  toast(t('settings.resetDone'));
 }
 
 const seg = (key, options) =>
@@ -20,10 +20,10 @@ const seg = (key, options) =>
 const themeCards = (key, list) =>
   `<div class="theme-grid">${Object.entries(list)
     .map(
-      ([id, t]) =>
-        `<button class="theme-card" data-set="${key}" data-val="${id}" title="${t.name}">` +
-        `<span class="tc-preview" style="background:${t.bg};color:${t.text}"><i style="background:${t.surface2}"></i><b style="background:${t.text}"></b><b style="background:${t.muted}"></b><em></em></span>` +
-        `<span class="tc-name">${t.name}</span></button>`,
+      ([id, p]) =>
+        `<button class="theme-card" data-set="${key}" data-val="${id}" title="${p.name}">` +
+        `<span class="tc-preview" style="background:${p.bg};color:${p.text}"><i style="background:${p.surface2}"></i><b style="background:${p.text}"></b><b style="background:${p.muted}"></b><em></em></span>` +
+        `<span class="tc-name">${p.name}</span></button>`,
     )
     .join('')}</div>`;
 
@@ -35,41 +35,54 @@ const toggle = (key, label) =>
 
 function buildSettings() {
   $('.settings-card').innerHTML = `
-    <header class="set-head"><span>${icon('settings', 16)}Settings</span><button class="icon-btn sm" data-close title="Close (Esc)">${icon('x', 15)}</button></header>
+    <header class="set-head"><span>${icon('settings', 16)}${t('settings.title')}</span><button class="icon-btn sm" data-close title="${t('settings.close')}">${icon('x', 15)}</button></header>
     <div class="set-body">
       <section>
-        <h3>Appearance</h3>
-        ${seg('theme', [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])}
-        <h4>Light theme</h4>
+        <h3>${t('settings.appearance')}</h3>
+        ${seg('theme', [['system', t('settings.auto')], ['light', t('settings.light')], ['dark', t('settings.dark')]])}
+        <h4>${t('settings.lightTheme')}</h4>
         ${themeCards('light', LIGHT)}
-        <h4>Dark theme</h4>
+        <h4>${t('settings.darkTheme')}</h4>
         ${themeCards('dark', DARK)}
-        <h4>Accent</h4>
+        <h4>${t('settings.accent')}</h4>
         <div class="accents">${Object.keys(ACCENTS)
-          .map((a) => `<button class="accent" data-set="accent" data-val="${a}" title="${a}" style="--c:${ACCENTS[a][0]};--c2:${ACCENTS[a][1]}"></button>`)
-          .join('')}<label class="accent custom" title="Custom colour" data-accent-custom><input type="color" data-color="accentCustom"></label></div>
+          .map((a) => `<button class="accent" data-set="accent" data-val="${a}" title="${t(`accent.${a}`)}" style="--c:${ACCENTS[a][0]};--c2:${ACCENTS[a][1]}"></button>`)
+          .join('')}<label class="accent custom" title="${t('accent.custom')}" data-accent-custom><input type="color" data-color="accentCustom"></label></div>
       </section>
       <section>
-        <h3>Reading</h3>
-        <h4>Font</h4>
-        ${seg('font', [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']])}
-        <h4>Text size</h4>
+        <h3>${t('settings.reading')}</h3>
+        <h4>${t('settings.font')}</h4>
+        ${seg('font', FONTS.map((f) => [f, t(`font.${f}`)]))}
+        <h4>${t('settings.textSize')}</h4>
         ${range('fontSize', 13, 22, 0.5, 'px')}
-        <h4>Line height</h4>
+        <h4>${t('settings.lineHeight')}</h4>
         ${range('lineHeight', 1.4, 2.1, 0.05)}
-        <h4>Content width</h4>
-        ${seg('width', WIDTHS.map(([, name, w]) => [w, name]))}
+        <h4>${t('settings.width')}</h4>
+        ${seg('width', WIDTHS.map(([id, w]) => [w, t(`width.${id}`)]))}
         ${range('width', WIDTH_MIN, WIDTH_MAX + 40, 20)}
-        ${toggle('wideBlocks', 'Let wide tables, code &amp; diagrams use the free space')}
+        ${toggle('wideBlocks', t('settings.wideBlocks').replace('&', '&amp;'))}
       </section>
       <section>
-        <h3>Layout</h3>
-        ${toggle('sidebar', 'Files sidebar')}
-        ${toggle('outline', 'Outline')}
-        <p class="set-hint">Drag the edge of the sidebar or the outline to resize it; double-click the edge to reset.</p>
+        <h3>${t('settings.layout')}</h3>
+        ${toggle('sidebar', t('settings.sidebar'))}
+        ${toggle('outline', t('settings.outline'))}
+        <p class="set-hint">${t('settings.resizeHint')}</p>
+      </section>
+      <section>
+        <h3>${t('settings.language')}</h3>
+        ${seg('lang', Object.entries(LANGS))}
       </section>
     </div>
-    <footer class="set-foot"><button class="btn sm" data-reset>${icon('reload', 14)}Reset to defaults</button></footer>`;
+    <footer class="set-foot"><button class="btn sm" data-reset>${icon('reload', 14)}${t('settings.reset')}</button></footer>`;
+}
+
+/** Builds the panel again, in the current language, if it was ever opened. */
+export function rebuildSettings() {
+  const card = $('.settings-card');
+  if (!card.firstChild) return;
+  const { set, val } = document.activeElement?.dataset ?? {};
+  buildSettings();
+  if (set) card.querySelector(`[data-set="${set}"][data-val="${val}"]`)?.focus();
 }
 
 /** Reflects the current preferences in the settings panel controls. */

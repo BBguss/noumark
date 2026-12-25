@@ -5,6 +5,7 @@ import { openFile } from './document.js';
 import { $, scroller, toast } from './dom.js';
 import { MD_RE } from './paths.js';
 import { state } from './state.js';
+import { t } from './strings.js';
 
 export function updateNav() {
   $('#btn-back').disabled = !state.back.length;
@@ -43,7 +44,7 @@ export async function handleLink(href) {
   const [p, hash] = href.split('#');
   if (!p) return;
   const target = await invoke('resolve_link', { from: state.path, href: p });
-  if (!target) return toast(`Link not found: ${p}`);
+  if (!target) return toast(t('link.notFound', { link: p }));
   if (MD_RE.test(target)) openFile(target, { hash: hash && decodeURIComponent(hash) });
   else invoke('open_external', { target }).catch((e) => toast(String(e)));
 }

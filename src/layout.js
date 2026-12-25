@@ -7,9 +7,12 @@ import { icon } from './icons.js';
 import { onScroll } from './outline.js';
 import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
 import { renderDoc, fitWide } from './render.js';
-import { syncSettings } from './settings.js';
+import { rebuildSettings, syncSettings } from './settings.js';
 import { state } from './state.js';
+import { t, applyStrings } from './strings.js';
 import { WIDTHS, WIDTH_MIN, WIDTH_MAX, applyPalette, accentColor } from './theme.js';
+import { renderTree } from './tree.js';
+import { showWelcome } from './welcome.js';
 
 export function setMode(mode) {
   if (!state.path) return;
@@ -17,10 +20,7 @@ export function setMode(mode) {
   fmtbar.hide();
   state.mode = mode;
   app.classList.toggle('editing', mode === 'edit');
-  const btn = $('#btn-mode');
-  btn.innerHTML = icon(mode === 'edit' ? 'read' : 'edit');
-  btn.title = mode === 'edit' ? 'Back to reading (Ctrl+E)' : 'Edit source (Ctrl+E)';
-  $('#st-mode').textContent = mode === 'edit' ? 'Editing' : 'Reading';
+  showMode();
   if (mode === 'edit') {
     sourceEl.value = state.source;
     sourceEl.focus();
@@ -29,8 +29,17 @@ export function setMode(mode) {
   }
 }
 
+function showMode() {
+  const editing = state.mode === 'edit';
+  const btn = $('#btn-mode');
+  btn.innerHTML = icon(editing ? 'read' : 'edit');
+  btn.title = t(editing ? 'bar.read' : 'bar.edit');
+  $('#st-mode').textContent = t(editing ? 'status.editing' : 'status.reading');
+}
+
 export function widthLabel() {
-  return WIDTHS.find(([, , w]) => w === prefs.width)?.[1] ?? `${prefs.width}px`;
+  const preset = WIDTHS.find(([, w]) => w === prefs.width);
+  return preset ? t(`width.${preset[0]}`) : `${prefs.width}px`;
 }
 
 export function applyLayout() {
@@ -59,16 +68,16 @@ export function setWidth(w) {
 }
 
 export function cycleWidth() {
-  const i = WIDTHS.findIndex(([, , w]) => w === prefs.width);
-  setWidth(WIDTHS[(i + 1) % WIDTHS.length][2]);
-  toast(`Content width: ${widthLabel()}`);
+  const i = WIDTHS.findIndex(([, w]) => w === prefs.width);
+  setWidth(WIDTHS[(i + 1) % WIDTHS.length][1]);
+  toast(t('width.changed', { width: widthLabel() }));
 }
 
 export function stepWidth(dir) {
   const cur = prefs.width || WIDTH_MAX + 80;
   const next = cur + dir * 80;
   setWidth(next > WIDTH_MAX ? 0 : next);
-  toast(`Content width: ${widthLabel()}`);
+  toast(t('width.changed', { width: widthLabel() }));
 }
 
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
@@ -78,7 +87,7 @@ export function applyTheme() {
   const bg = applyPalette(document.documentElement, dark, dark ? prefs.dark : prefs.light, accentColor(prefs.accent, prefs.accentCustom, dark));
   const btn = $('#btn-theme');
   btn.innerHTML = icon({ system: 'system', light: 'sun', dark: 'moon' }[prefs.theme]);
-  btn.title = `Theme: ${prefs.theme} (Ctrl+T)`;
+  btn.title = t('bar.theme', { theme: t(`theme.${prefs.theme}`) });
   win.setTheme(prefs.theme === 'system' ? null : prefs.theme).catch(() => {});
   invoke('set_background', { color: bg }).catch(() => {});
   if (changed && docEl.querySelector('.mermaid')) renderDoc();
@@ -87,7 +96,7 @@ systemDark.addEventListener('change', applyTheme);
 
 export function cycleTheme() {
   setPref('theme', THEMES[(THEMES.indexOf(prefs.theme) + 1) % THEMES.length]);
-  toast(`Theme: ${prefs.theme}`);
+  toast(t('theme.changed', { theme: t(`theme.${prefs.theme}`) }));
 }
 
 const THEME_KEYS = new Set(['theme', 'light', 'dark', 'accent', 'accentCustom']);
@@ -98,7 +107,26 @@ export function setPref(key, value, extra = {}) {
   for (const [k, v] of Object.entries(changes)) savePref(k, v);
   if (Object.keys(changes).some((k) => THEME_KEYS.has(k))) applyTheme();
   applyLayout();
+  if ('lang' in changes) applyLanguage();
   syncSettings();
+}
+
+/** Rewrites every visible text after the language changed. */
+function applyLanguage() {
+  if (state.blockEdit) commitBlockEdit();
+  applyShellStrings();
+  applyTheme();
+  rebuildSettings();
+  if (state.root) renderTree();
+  if (state.path) renderDoc();
+  else showWelcome();
+}
+
+/** The texts of the fixed page shell. */
+export function applyShellStrings() {
+  applyStrings();
+  showMode();
+  if (!state.root) $('#root-name').textContent = t('files.none');
 }
 
 export function initResizer(el, key, dir, min, max) {
@@ -131,7 +159,7 @@ export function initResizer(el, key, dir, min, max) {
 export function toggleFocus() {
   app.classList.toggle('focus');
   onScroll();
-  if (app.classList.contains('focus')) toast('Focus mode — Esc to exit');
+  if (app.classList.contains('focus')) toast(t('focus.on'));
 }
 
 export function toggleSidebar() {

@@ -9,6 +9,7 @@ import { buildToc, onScroll } from './outline.js';
 import { dirname, joinPath } from './paths.js';
 import { prefs } from './prefs.js';
 import { state, sourceLines, blockText } from './state.js';
+import { t } from './strings.js';
 
 export function renderDoc({ flash = false } = {}) {
   if (!state.path) return;
@@ -33,8 +34,8 @@ export function renderDoc({ flash = false } = {}) {
   if (!$('#findbar').hidden) runFind(false);
 
   const minutes = Math.max(1, Math.round(words / 230));
-  $('#st-words').textContent = `${words.toLocaleString()} words`;
-  $('#st-time').textContent = `${minutes} min read`;
+  $('#st-words').textContent = t('status.words', { n: words.toLocaleString() });
+  $('#st-time').textContent = t('status.minutes', { n: minutes });
   onScroll();
 }
 

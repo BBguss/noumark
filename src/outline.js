@@ -2,11 +2,12 @@
 
 import { $, app, docEl, scroller, escapeHtml } from './dom.js';
 import { state } from './state.js';
+import { t } from './strings.js';
 
 export function buildToc() {
   const toc = $('#toc');
   if (!state.toc.length) {
-    toc.innerHTML = '<div class="toc-empty">No headings</div>';
+    toc.innerHTML = `<div class="toc-empty">${t('outline.empty')}</div>`;
     return;
   }
   const min = Math.min(...state.toc.map((h) => h.level));

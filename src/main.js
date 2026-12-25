@@ -9,7 +9,7 @@ import { startBlockEdit, commitBlockEdit, toggleTask, undo, redo, fmtbar, insert
 import { pickFile } from './files.js';
 import { openFind, closeFind, runFind, stepFind } from './find.js';
 import { hydrateIcons } from './icons.js';
-import { setMode, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
+import { setMode, applyShellStrings, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { goBack, goForward, scrollToId, handleLink } from './navigation.js';
 import { onScroll } from './outline.js';
 import { palette, openPalette, closePalette, updatePalette, drawPalette, runPaletteItem } from './palette.js';
@@ -18,6 +18,7 @@ import { prefs } from './prefs.js';
 import { renderDoc, fitWide } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
 import { state } from './state.js';
+import { t } from './strings.js';
 import { renderTree } from './tree.js';
 import { showWelcome } from './welcome.js';
 import './style.css';
@@ -39,10 +40,10 @@ docEl.addEventListener('click', (e) => {
   if (copy) {
     const code = copy.closest('.code-block').querySelector('code').textContent;
     navigator.clipboard.writeText(code).then(() => {
-      copy.textContent = 'Copied';
+      copy.textContent = t('code.copied');
       copy.classList.add('done');
       setTimeout(() => {
-        copy.textContent = 'Copy';
+        copy.textContent = t('code.copy');
         copy.classList.remove('done');
       }, 1400);
     });
@@ -240,6 +241,7 @@ document.addEventListener('contextmenu', (e) => {
 // ───────────────────────── boot ─────────────────────────
 
 async function init() {
+  applyShellStrings();
   hydrateIcons();
   applyLayout();
   applyTheme();
@@ -254,12 +256,12 @@ async function init() {
       changeTimer = setTimeout(reloadFromDisk, 120);
     });
     getCurrentWebview().onDragDropEvent((e) => {
-      const t = e.payload.type;
-      app.classList.toggle('dragging', t === 'enter' || t === 'over');
-      if (t === 'drop') {
+      const { type } = e.payload;
+      app.classList.toggle('dragging', type === 'enter' || type === 'over');
+      if (type === 'drop') {
         const p = e.payload.paths.find((x) => MD_RE.test(x) || /\.txt$/i.test(x));
         if (p) openFile(p);
-        else toast('Drop a Markdown file to open it');
+        else toast(t('open.dropOther'));
       }
     });
 

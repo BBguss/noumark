@@ -7,6 +7,7 @@ import powershell from 'highlight.js/lib/languages/powershell';
 import dockerfile from 'highlight.js/lib/languages/dockerfile';
 import nginx from 'highlight.js/lib/languages/nginx';
 import DOMPurify from 'dompurify';
+import { t } from './strings.js';
 import 'katex/dist/katex.min.css';
 
 hljs.registerLanguage('powershell', powershell);
@@ -36,13 +37,13 @@ md.core.ruler.push('noumark', (st) => {
   const seen = new Set();
   const toc = [];
   for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (t.level === 0 && t.map && t.nesting !== -1) t.attrSet('data-src', `${t.map[0]}:${t.map[1]}`);
+    const tok = tokens[i];
+    if (tok.level === 0 && tok.map && tok.nesting !== -1) tok.attrSet('data-src', `${tok.map[0]}:${tok.map[1]}`);
     // Every rendered block (paragraphs, list items, table rows…) also gets its
     // own line range, which the formatting toolbar uses to locate selections.
-    if (t.map && t.nesting === 1 && !t.hidden) t.attrSet('data-ln', `${t.map[0]}:${t.map[1]}`);
+    if (tok.map && tok.nesting === 1 && !tok.hidden) tok.attrSet('data-ln', `${tok.map[0]}:${tok.map[1]}`);
 
-    if (t.type === 'heading_open') {
+    if (tok.type === 'heading_open') {
       const text = tokens[i + 1].children
         .filter((c) => c.type === 'text' || c.type === 'code_inline')
         .map((c) => c.content)
@@ -51,20 +52,20 @@ md.core.ruler.push('noumark', (st) => {
       let slug = base;
       for (let n = 1; seen.has(slug); n++) slug = `${base}-${n}`;
       seen.add(slug);
-      t.attrSet('id', slug);
-      toc.push({ level: Number(t.tag.slice(1)), text, id: slug });
+      tok.attrSet('id', slug);
+      toc.push({ level: Number(tok.tag.slice(1)), text, id: slug });
     }
 
-    if (t.type === 'inline' && tokens[i - 1]?.type === 'paragraph_open' && tokens[i - 2]?.type === 'list_item_open') {
-      const m = t.content.match(/^\[([ xX])\](?:[ \t]|$)/);
-      const first = t.children[0];
+    if (tok.type === 'inline' && tokens[i - 1]?.type === 'paragraph_open' && tokens[i - 2]?.type === 'list_item_open') {
+      const m = tok.content.match(/^\[([ xX])\](?:[ \t]|$)/);
+      const first = tok.children[0];
       if (m && first?.type === 'text' && first.content.startsWith(m[0].trimEnd())) {
         const li = tokens[i - 2];
         const checked = m[1] !== ' ';
         first.content = first.content.slice(m[0].length);
         const cb = new st.Token('html_inline', '', 0);
         cb.content = `<input type="checkbox" class="task" data-line="${li.map[0]}"${checked ? ' checked' : ''}>`;
-        t.children.unshift(cb);
+        tok.children.unshift(cb);
         li.attrJoin('class', checked ? 'task-item done' : 'task-item');
       }
     }
@@ -73,20 +74,20 @@ md.core.ruler.push('noumark', (st) => {
 });
 
 md.renderer.rules.fence = (tokens, idx) => {
-  const t = tokens[idx];
-  const lang = (t.info || '').trim().split(/\s+/)[0].toLowerCase();
-  const src = t.attrGet('data-src');
+  const tok = tokens[idx];
+  const lang = (tok.info || '').trim().split(/\s+/)[0].toLowerCase();
+  const src = tok.attrGet('data-src');
   const srcAttr = src ? ` data-src="${src}"` : '';
   if (lang === 'mermaid') {
-    return `<div class="mermaid"${srcAttr}><pre class="mermaid-code">${esc(t.content)}</pre></div>\n`;
+    return `<div class="mermaid"${srcAttr}><pre class="mermaid-code">${esc(tok.content)}</pre></div>\n`;
   }
   const body = lang && hljs.getLanguage(lang)
-    ? hljs.highlight(t.content, { language: lang, ignoreIllegals: true }).value
-    : esc(t.content);
+    ? hljs.highlight(tok.content, { language: lang, ignoreIllegals: true }).value
+    : esc(tok.content);
   return (
     `<div class="code-block"${srcAttr}>` +
     `<div class="code-head"><span class="code-lang">${esc(lang || 'text')}</span>` +
-    `<button class="code-copy" type="button">Copy</button></div>` +
+    `<button class="code-copy" type="button">${t('code.copy')}</button></div>` +
     `<pre><code class="hljs">${body}</code></pre></div>\n`
   );
 };

@@ -5,6 +5,7 @@ import { $, escapeHtml } from './dom.js';
 import { icon } from './icons.js';
 import { MD_RE, basename, dirname } from './paths.js';
 import { state } from './state.js';
+import { t } from './strings.js';
 
 // Runs in the background: a large folder must never delay showing the document.
 export async function loadTree(path) {
@@ -60,14 +61,14 @@ export function renderTree() {
   const tree = $('#tree');
   const q = $('#side-filter').value.trim().toLowerCase();
   if (!state.files.length) {
-    tree.innerHTML = '<div class="toc-empty">No Markdown files</div>';
+    tree.innerHTML = `<div class="toc-empty">${t('files.empty')}</div>`;
     return;
   }
   tree.innerHTML = q
     ? state.files
         .filter((f) => f.rel.toLowerCase().includes(q))
         .map((f) => fileRow(f, basename(f.rel), 0, dirname('/' + f.rel).slice(1)))
-        .join('') || '<div class="toc-empty">No matches</div>'
+        .join('') || `<div class="toc-empty">${t('files.noMatches')}</div>`
     : treeHtml(buildTreeModel(), 0);
   tree.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
 }

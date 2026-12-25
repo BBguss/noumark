@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Formatting toolbar in reading mode. Select text, including text inside table cells, to apply bold, italic, strikethrough, inline code, links, images, headings, quotes and bullet lists, or to insert and delete table rows and columns. The Markdown source is rewritten in place.
 - Undo and redo (`Ctrl+Z` / `Ctrl+Y`) for every edit made from reading mode.
+- The interface is available in Bahasa Indonesia as well as English (**Settings → Language**).
 
 ### Changed
 

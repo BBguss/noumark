@@ -27,12 +27,14 @@ export const ACCENTS = {
   slate: ['#4b5568', '#a3b1c6'],
 };
 
+export const FONTS = ['sans', 'serif', 'mono'];
+
 // Content width presets in CSS pixels (0 = use all available space).
 export const WIDTHS = [
-  ['narrow', 'Narrow', 680],
-  ['comfort', 'Comfort', 880],
-  ['wide', 'Wide', 1120],
-  ['full', 'Full', 0],
+  ['narrow', 680],
+  ['comfort', 880],
+  ['wide', 1120],
+  ['full', 0],
 ];
 export const WIDTH_MIN = 560;
 export const WIDTH_MAX = 1600;

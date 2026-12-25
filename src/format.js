@@ -4,6 +4,7 @@
 
 import { icon } from './icons.js';
 import { align, sliceOf, textOffset, lineRange, rangeFromSource } from './srcmap.js';
+import { t, applyStrings } from './strings.js';
 
 const NO_EDIT = '.code-block, .mermaid, .katex, .frontmatter, .block-editor, .footnotes, pre';
 const INLINE_HOST = 'p, h1, h2, h3, h4, h5, h6, td, th, li, dt, dd';
@@ -17,24 +18,9 @@ const FORMATS = {
   code: { sel: 'code', marks: ['`'], strip: /`/g },
 };
 
-const BUTTONS = [
-  ['bold', 'Bold (Ctrl+B)'],
-  ['italic', 'Italic (Ctrl+I)'],
-  ['strike', 'Strikethrough'],
-  ['code', 'Inline code'],
-  ['link', 'Link'],
-  '|',
-  ['heading', 'Heading'],
-  ['quote', 'Quote'],
-  ['list', 'Bullet list'],
-  '|',
-  ['image', 'Image'],
-  ['table', 'Table'],
-  '|',
-  ['edit', 'Edit Markdown of this block'],
-];
+const BUTTONS = ['bold', 'italic', 'strike', 'code', 'link', '|', 'heading', 'quote', 'list', '|', 'image', 'table', '|', 'edit'];
 
-const TABLE_TEMPLATE = ['| Column 1 | Column 2 | Column 3 |', '| --- | --- | --- |', '|  |  |  |'];
+const tableTemplate = () => [`| ${[1, 2, 3].map((n) => `${t('fmt.column')} ${n}`).join(' | ')} |`, '| --- | --- | --- |', '|  |  |  |'];
 
 const elOf = (n) => (n.nodeType === 1 ? n : n.parentElement);
 const fmtDest = (u) => (/[\s()<>]/.test(u) ? `<${u}>` : u);
@@ -89,16 +75,17 @@ export function createFormatBar(o) {
   bar.innerHTML =
     '<div class="fb-row fb-main">' +
     BUTTONS.map((b) =>
-      b === '|' ? '<span class="fb-sep"></span>' : `<button type="button" class="fb-btn" data-cmd="${b[0]}" title="${b[1]}">${icon(b[0], 17)}</button>`,
+      b === '|' ? '<span class="fb-sep"></span>' : `<button type="button" class="fb-btn" data-cmd="${b}" data-i18n-title="fmt.${b}">${icon(b, 17)}</button>`,
     ).join('') +
     '</div>' +
     '<div class="fb-row fb-form" hidden>' +
     '<span class="fb-form-icon"></span><input spellcheck="false" />' +
-    `<button type="button" class="fb-btn" data-form="browse" title="Choose an image file">${icon('folder', 16)}</button>` +
-    `<button type="button" class="fb-btn" data-form="unlink" title="Remove link">${icon('unlink', 16)}</button>` +
-    `<button type="button" class="fb-btn fb-ok" data-form="ok" title="Apply (Enter)">${icon('check', 16)}</button>` +
+    `<button type="button" class="fb-btn" data-form="browse" data-i18n-title="fmt.browse">${icon('folder', 16)}</button>` +
+    `<button type="button" class="fb-btn" data-form="unlink" data-i18n-title="fmt.unlink">${icon('unlink', 16)}</button>` +
+    `<button type="button" class="fb-btn fb-ok" data-form="ok" data-i18n-title="fmt.apply">${icon('check', 16)}</button>` +
     '</div>' +
     '<div class="fb-menu" hidden></div>';
+  applyStrings(bar);
   document.body.append(bar);
 
   const main = bar.querySelector('.fb-main');
@@ -214,7 +201,7 @@ export function createFormatBar(o) {
 
   function commit(next, select) {
     if (o.getSource() !== ctx.source) {
-      o.toast('The file changed — select the text again');
+      o.toast(t('fmt.fileChanged'));
       return hide();
     }
     hide();
@@ -229,7 +216,7 @@ export function createFormatBar(o) {
     }
   }
 
-  const fail = () => o.toast("Couldn't map this selection — double-click the block to edit its Markdown");
+  const fail = () => o.toast(t('fmt.cannotMap'));
 
   function toggleFormat(name) {
     if (!ctx?.inline) return fail();
@@ -321,7 +308,7 @@ export function createFormatBar(o) {
   function insertTable() {
     const [, b] = lineRange(ctx.top);
     const lines = ctx.source.split('\n');
-    const block = ['', ...TABLE_TEMPLATE];
+    const block = ['', ...tableTemplate()];
     if (lines[b] !== undefined && lines[b].trim()) block.push('');
     lines.splice(b, 0, ...block);
     commit(lines.join('\n'));
@@ -345,13 +332,13 @@ export function createFormatBar(o) {
       const at = row === ta ? ta + 2 : row + 1;
       lines.splice(at, 0, joinRow(prefix, Array(cols).fill('')));
     } else if (op === 'delrow') {
-      if (row === ta) return o.toast("The header row can't be deleted");
+      if (row === ta) return o.toast(t('fmt.headerRow'));
       lines.splice(row, 1);
     } else if (op === 'col' || op === 'delcol') {
-      if (op === 'delcol' && cols <= 1) return o.toast("A table needs at least one column");
+      if (op === 'delcol' && cols <= 1) return o.toast(t('fmt.lastColumn'));
       for (const i of rowLines) {
         const cells = splitRow(lines[i].slice(prefix.length));
-        if (op === 'col') cells.splice(col + 1, 0, i === ta + 1 ? '---' : i === ta ? 'Column' : '');
+        if (op === 'col') cells.splice(col + 1, 0, i === ta + 1 ? '---' : i === ta ? t('fmt.column') : '');
         else cells.splice(col, 1);
         lines[i] = joinRow(prefix, cells);
       }
@@ -432,7 +419,7 @@ export function createFormatBar(o) {
     form.querySelector('.fb-form-icon').innerHTML = icon(kind, 16);
     form.querySelector('[data-form="browse"]').hidden = kind !== 'image';
     form.querySelector('[data-form="unlink"]').hidden = !link;
-    input.placeholder = kind === 'link' ? 'Paste or type a link…' : 'Image URL or path…';
+    input.placeholder = t(kind === 'link' ? 'fmt.linkPlaceholder' : 'fmt.imagePlaceholder');
     input.value = link ? link.url : '';
     main.hidden = true;
     form.hidden = false;
@@ -488,20 +475,18 @@ export function createFormatBar(o) {
     if (cmd === 'heading') {
       const level = /^H(\d)$/.exec(ctx.top.tagName)?.[1];
       return openMenu('heading', [
-        ['h1', 'Heading 1', level === '1'],
-        ['h2', 'Heading 2', level === '2'],
-        ['h3', 'Heading 3', level === '3'],
-        ['h0', 'Normal text', !level],
+        ...['1', '2', '3'].map((n) => [`h${n}`, t('fmt.headingLevel', { n }), level === n]),
+        ['h0', t('fmt.normal'), !level],
       ]);
     }
     if (cmd === 'table') {
       if (!ctx.cell) return insertTable();
       return openMenu('table', [
-        ['row', 'Insert row below'],
-        ['col', 'Insert column right'],
-        ['delrow', 'Delete row'],
-        ['delcol', 'Delete column'],
-        ['newtable', 'New table below'],
+        ['row', t('fmt.rowBelow')],
+        ['col', t('fmt.columnRight')],
+        ['delrow', t('fmt.deleteRow')],
+        ['delcol', t('fmt.deleteColumn')],
+        ['newtable', t('fmt.newTable')],
       ]);
     }
   }
