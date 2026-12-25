@@ -185,10 +185,18 @@ export function parseDelimited(text, sep) {
   return rows;
 }
 
-/** Whether commas can separate cells here: not in "12,5" or "f(a,b)", and not one in each of two lines. */
+/** Whether the comma between two cells can be part of a number, as in "1,5 kg", "Rp1,5" or "1,234". */
+const inNumber = (a, b) => /\d$/.test(a) && /^\d/.test(b) && (/\p{L}|\S\s+\S/u.test(a) || /\p{L}|\S\s+\S|^\d{3}\s*$/u.test(b));
+
+/**
+ * Whether commas can separate cells here: not in "f(a,b)", not in a number, and
+ * not one in each of two lines. With one in every line, "12,5" is a number.
+ */
 function isCsv(text, rows) {
   const plain = text.replace(/"(?:[^"]|"")*"/g, '""');
-  return !/\d,\d/.test(plain) && !/[([{][^)\]}\n]*,/.test(plain) && (rows.length > 2 || rows[0].length > 2);
+  if (/[([{][^)\]}\n]*,/.test(plain)) return false;
+  if (rows[0].length < 3) return rows.length > 2 && !/\d,\d/.test(plain);
+  return !plain.split(/[\r\n]+/).some((line) => line.split(',').some((cell, i, cells) => i > 0 && inNumber(cells[i - 1], cell)));
 }
 
 /**

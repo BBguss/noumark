@@ -85,6 +85,9 @@ test('pasted CSV and TSV become a table, sentences do not', () => {
   for (const text of ['one line, only', 'Dear Ann, hello\nBye, Bob', 'a,b\nc', 'plain\ntext', 'let a = 1;\nlet b = 2;', 'Dear Sir,\nThank you,', '"a",\n"b",\n"c",', 'f(a, b,\nc, d,']) expect(T.readRows(text)).toBe(null);
   // Commas in numbers, in brackets, or only one in each of two lines.
   for (const text of ['x = f(a,b)\ny = g(c,d)', 'f(a,b,c)\ng(d,e,f)\nh(i,j,k)', '[a,b,c\n[d,e,f', '12,5\n13,7', '12,5\n13,7\n14,1', '1,234,567\n2,345,678', 'yes,no\nblack,white']) expect(T.readRows(text), text).toBe(null);
+  // A comma between two digits separates them only where it can't belong to a number.
+  for (const text of ['name,qty,price\nbolt,3,1.5\nnut,4,2.5', '1,2,3\n4,5,6', 'day,n,x\r\n2025-12-26,3,1.5\r\n2025-12-27,12,-4', 'a,b,c\n"1,5",2,3']) expect(T.readRows(text)?.every((r) => r.length === 3), text).toBe(true);
+  for (const text of ['Beras, 1,5 kg, gudang A\nGula, 2,5 kg, gudang B', 'Beras,1,5 kg,gudang A\nGula,2,5 kg,gudang B', 'Rp1,5, 2, x\nRp2,5, 3, y', 'Rp1,5,2,x\nRp2,5,3,y', '1,234,567\n2,345,678\n3,456,789']) expect(T.readRows(text), text).toBe(null);
   expect(T.rowsToTable([['Item', 'Price'], ['a|b', '10'], ['two\nlines']])).toEqual([
     '| Item         | Price |',
     '| ------------ | ----: |',
