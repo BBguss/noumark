@@ -37,6 +37,19 @@ describe('contrast', () => {
     }
   });
 
+  // Code is coloured by the style sheet, not by the themes.
+  test.each([...Object.entries(LIGHT), ...Object.entries(DARK)])('code can be read in %s', (id, p) => {
+    const colors = { light: {}, dark: {} };
+    for (const [, selectors, color] of css.matchAll(/^((?:\[data-theme='dark'\] )?\.hljs-[^{]*)\{ color: (#\w{6});/gm)) {
+      for (const s of selectors.split(',')) colors[s.includes('dark') ? 'dark' : 'light'][s.trim().split(' ').at(-1)] = color;
+    }
+    expect(Object.keys(colors.light).length).toBeGreaterThan(20);
+    for (const [name, light] of Object.entries(colors.light)) {
+      const color = id in DARK ? colors.dark[name] : light;
+      expect(contrast(color, p.code), `${name} ${color}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   test('the colours of the first paint are those of the default themes', () => {
     const [light, dark] = [css.match(/:root \{([\s\S]*?)\}/)[1], css.match(/:root\[data-theme='dark'\] \{([\s\S]*?)\}/)[1]];
     for (const [block, p] of [[light, LIGHT.paper], [dark, DARK.graphite]]) {
