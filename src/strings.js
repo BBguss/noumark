@@ -11,6 +11,7 @@ export const LANGS = { en: 'English', id: 'Bahasa Indonesia' };
 
 export const STRINGS = {
   en: {
+    'files.title': 'Files',
     'files.none': 'No folder',
     'files.filter': 'Filter files',
     'files.empty': 'No Markdown files',
@@ -33,6 +34,7 @@ export const STRINGS = {
     'bar.resizer': 'Drag to resize · double-click to reset',
 
     'editor.placeholder': 'Start writing…',
+    'editor.source': 'Markdown source',
     'editor.block': 'Editing Markdown',
     'editor.save': 'save',
     'editor.cancel': 'cancel',
@@ -103,6 +105,7 @@ export const STRINGS = {
     'find.close': 'Close (Esc)',
     'find.none': 'No results',
 
+    'palette.title': 'Command palette',
     'palette.placeholder': 'Search files · # headings · > commands',
     'palette.navigate': 'navigate',
     'palette.open': 'open',
@@ -196,6 +199,7 @@ export const STRINGS = {
     'welcome.focus': 'Focus mode',
     'welcome.settings': 'Themes & layout',
 
+    'fmt.toolbar': 'Formatting',
     'fmt.bold': 'Bold (Ctrl+B)',
     'fmt.italic': 'Italic (Ctrl+I)',
     'fmt.strike': 'Strikethrough',
@@ -227,6 +231,7 @@ export const STRINGS = {
   },
 
   id: {
+    'files.title': 'File',
     'files.none': 'Tidak ada folder',
     'files.filter': 'Saring file',
     'files.empty': 'Tidak ada file Markdown',
@@ -249,6 +254,7 @@ export const STRINGS = {
     'bar.resizer': 'Seret untuk mengubah lebar · klik dua kali untuk mengembalikan',
 
     'editor.placeholder': 'Mulai menulis…',
+    'editor.source': 'Sumber Markdown',
     'editor.block': 'Mengedit Markdown',
     'editor.save': 'simpan',
     'editor.cancel': 'batal',
@@ -319,6 +325,7 @@ export const STRINGS = {
     'find.close': 'Tutup (Esc)',
     'find.none': 'Tidak ada hasil',
 
+    'palette.title': 'Palet perintah',
     'palette.placeholder': 'Cari file · # judul · > perintah',
     'palette.navigate': 'pilih',
     'palette.open': 'buka',
@@ -412,6 +419,7 @@ export const STRINGS = {
     'welcome.focus': 'Mode fokus',
     'welcome.settings': 'Tema & tata letak',
 
+    'fmt.toolbar': 'Format',
     'fmt.bold': 'Tebal (Ctrl+B)',
     'fmt.italic': 'Miring (Ctrl+I)',
     'fmt.strike': 'Coret',
@@ -459,4 +467,6 @@ export function applyStrings(root = document) {
     const sel = data.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
     for (const el of root.querySelectorAll(`[data-${sel}]`)) el.setAttribute(attr, t(el.dataset[data]));
   }
+  // A placeholder disappears while typing, so it doesn't count as a name.
+  for (const el of root.querySelectorAll('[data-i18n-placeholder]:not([data-i18n-label])')) el.setAttribute('aria-label', el.placeholder);
 }

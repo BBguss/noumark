@@ -31,6 +31,19 @@ export function docTarget(id) {
   return document.getElementById(name) ?? document.getElementsByName(name)[0];
 }
 
+/** Moves the focus into a panel. The result puts it back where it was. */
+export function borrowFocus(el) {
+  const before = document.activeElement;
+  el.focus();
+  return () => (before?.isConnected && before !== document.body ? before.focus() : focusDocument());
+}
+
+/** So that the arrow and page keys scroll the document. */
+export const focusDocument = () => scroller.focus({ preventScroll: true });
+
+/** How to scroll to a place: Windows can be set to show less motion. */
+export const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+
 let toastTimer;
 export function toast(msg) {
   const t = $('#toast');

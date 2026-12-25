@@ -95,8 +95,9 @@ md.core.ruler.push('noumark', (st) => {
         const li = tokens[i - 2];
         const checked = m[1] !== ' ';
         first.content = first.content.slice(m[0].length);
+        const label = tok.children.map((c) => (c.type === 'softbreak' ? ' ' : /^(text|text_special|code_inline|math_)/.test(c.type) ? c.content : '')).join('').trim();
         const cb = new st.Token('html_inline', '', 0);
-        cb.content = `<input type="checkbox" class="task" data-line="${own(li.map[0])}"${checked ? ' checked' : ''}>`;
+        cb.content = `<input type="checkbox" class="task" data-line="${own(li.map[0])}"${checked ? ' checked' : ''} aria-label="${esc(label)}">`;
         tok.children.unshift(cb);
         li.attrJoin('class', checked ? 'task-item done' : 'task-item');
       }

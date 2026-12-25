@@ -1,26 +1,30 @@
 // Find in document.
 
-import { $, docEl, scroller } from './dom.js';
+import { $, borrowFocus, docEl, scroller, smooth } from './dom.js';
 import { state } from './state.js';
 import { t } from './strings.js';
 
-const find = { ranges: [], idx: 0 };
+const find = { ranges: [], idx: 0, leave: null };
 
 export function openFind() {
   if (!state.path) return;
   const bar = $('#findbar');
-  bar.hidden = false;
   const input = $('#find-input');
   const sel = window.getSelection()?.toString();
   if (sel && sel.length < 80 && !sel.includes('\n')) input.value = sel;
-  input.focus();
+  if (bar.hidden) {
+    bar.hidden = false;
+    find.leave = borrowFocus(input);
+  } else input.focus();
   input.select();
   runFind();
 }
 
 export function closeFind() {
+  if ($('#findbar').hidden) return;
   $('#findbar').hidden = true;
   CSS.highlights?.clear();
+  find.leave();
 }
 
 export function runFind(jump = true) {
@@ -56,7 +60,7 @@ function showMatch(scroll = true) {
     const rect = r.getBoundingClientRect();
     const sr = scroller.getBoundingClientRect();
     if (rect.top < sr.top + 60 || rect.bottom > sr.bottom - 60) {
-      scroller.scrollTo({ top: scroller.scrollTop + rect.top - sr.top - sr.height / 3, behavior: 'smooth' });
+      scroller.scrollTo({ top: scroller.scrollTop + rect.top - sr.top - sr.height / 3, behavior: smooth() });
     }
   }
 }

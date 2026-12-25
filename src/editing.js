@@ -99,7 +99,9 @@ export function toggleTask(line) {
   const m = lines[line]?.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/);
   if (!m) return;
   lines[line] = m[1] + (m[2] === ' ' ? 'x' : ' ') + m[3] + lines[line].slice(m[0].length);
+  const focused = document.activeElement.matches('input.task');
   commitSource(lines.join('\n'));
+  if (focused) docEl.querySelector(`input.task[data-line="${line}"]`)?.focus({ preventScroll: true });
 }
 
 /** Makes `previous` the text that the next undo goes back to. */

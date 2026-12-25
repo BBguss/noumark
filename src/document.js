@@ -6,7 +6,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { ask } from './dialog.js';
-import { win, $, app, scroller, sourceEl, toast, setText } from './dom.js';
+import { win, $, app, focusDocument, scroller, sourceEl, toast, setText } from './dom.js';
 import { beginSession, commitBlockEdit } from './editing.js';
 import { addRecent } from './files.js';
 import { joinEol, merge3, splitEol } from './lines.js';
@@ -55,6 +55,7 @@ export async function openFile(path, opts = {}) {
     beginSession();
   }
   renderDoc();
+  if (document.activeElement === document.body) focusDocument();
   requestAnimationFrame(() => {
     scroller.scrollTop = opts.scroll ?? 0;
     if (opts.hash) scrollToId(opts.hash, false);

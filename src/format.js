@@ -71,6 +71,9 @@ function relPath(fromDir, target) {
 export function createFormatBar(o) {
   const bar = document.createElement('div');
   bar.id = 'fmtbar';
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', t('fmt.toolbar'));
+  bar.dataset.i18nLabel = 'fmt.toolbar';
   bar.hidden = true;
   bar.innerHTML =
     '<div class="fb-row fb-main">' +
@@ -79,7 +82,7 @@ export function createFormatBar(o) {
     ).join('') +
     '</div>' +
     '<div class="fb-row fb-form" hidden>' +
-    '<span class="fb-form-icon"></span><input spellcheck="false" />' +
+    '<span class="fb-form-icon"></span><input data-i18n-label="fmt.link" spellcheck="false" />' +
     `<button type="button" class="fb-btn" data-form="browse" data-i18n-title="fmt.browse">${icon('folder', 16)}</button>` +
     `<button type="button" class="fb-btn" data-form="unlink" data-i18n-title="fmt.unlink">${icon('unlink', 16)}</button>` +
     `<button type="button" class="fb-btn fb-ok" data-form="ok" data-i18n-title="fmt.apply">${icon('check', 16)}</button>` +
@@ -372,6 +375,7 @@ export function createFormatBar(o) {
       const btn = main.querySelector(`[data-cmd="${cmd}"]`);
       btn.disabled = !enabled;
       btn.classList.toggle('on', enabled && on);
+      btn.setAttribute('aria-pressed', enabled && on);
     };
     for (const f of Object.keys(FORMATS)) set(f, inline, !!activeEl(FORMATS[f].sel));
     set('link', inline, !!activeLink());
@@ -423,6 +427,7 @@ export function createFormatBar(o) {
     form.querySelector('[data-form="browse"]').hidden = kind !== 'image';
     form.querySelector('[data-form="unlink"]').hidden = !link;
     input.placeholder = t(kind === 'link' ? 'fmt.linkPlaceholder' : 'fmt.imagePlaceholder');
+    input.setAttribute('aria-label', t(`fmt.${kind}`));
     input.value = link ? link.url : '';
     main.hidden = true;
     form.hidden = false;
