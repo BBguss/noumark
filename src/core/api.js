@@ -3,6 +3,7 @@
 // either into text for the user.
 
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { prefs } from '../prefs.js';
 import { STRINGS, t } from '../strings.js';
 import { renameRecent } from './recents.js';
 
@@ -20,7 +21,8 @@ export const drafts = {
 
 export const history = {
   /** `before` is what the file held before this save. */
-  save: (path, content, before = null, manual = false) => invoke('history_save', { path, content, before, manual }),
+  save: (path, content, before = null, manual = false) =>
+    invoke('history_save', { path, content, before, manual, keep: prefs.historyVersions }),
   list: (path) => invoke('history_list', { path }),
   read: (path, id) => invoke('history_read', { path, id }),
   forget: (path) => invoke('history_forget', { path }),
@@ -33,7 +35,7 @@ export const files = {
   previewRename: (root, path, name) => invoke('rename_preview', { root, path, name }),
   /** `updateLinks` rewrites other files, so ask the user first. */
   async rename(root, path, name, updateLinks = false) {
-    const done = await invoke('rename_file', { root, path, name, updateLinks });
+    const done = await invoke('rename_file', { root, path, name, updateLinks, keep: prefs.historyVersions });
     renameRecent(path, done.path);
     return done;
   },

@@ -97,7 +97,8 @@ pub async fn draft_discard(app: AppHandle, id: String) -> Res<()> {
 
 // ───────── version history ─────────
 
-/// `before` is what the file held before this save.
+/// `before` is what the file held before this save, and `keep` the setting for
+/// how many versions to store.
 #[tauri::command]
 pub async fn history_save(
     app: AppHandle,
@@ -105,9 +106,11 @@ pub async fn history_save(
     content: String,
     before: Option<String>,
     manual: bool,
+    keep: usize,
 ) -> Res<bool> {
     run(app, move |f| {
         let now = fsutil::now_ms();
+        f.history.set_keep(keep);
         f.clean_history.call_once(|| f.history.clean(now));
         let kind = if manual {
             history::Kind::Manual
@@ -301,8 +304,10 @@ pub async fn rename_file(
     path: String,
     name: String,
     update_links: bool,
+    keep: usize,
 ) -> Res<Renamed> {
     run(app, move |f| {
+        f.history.set_keep(keep);
         files::rename_document(
             &f.index(&root),
             &f.history,

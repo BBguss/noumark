@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +17,6 @@ use crate::fsutil::{path_key, write_atomic};
 #[derive(Clone, Copy, Debug)]
 pub struct Policy {
     pub max_age_ms: u64,
-    pub max_versions: usize,
     pub max_doc_bytes: u64,
     pub max_total_bytes: u64,
     /// Larger documents get no history.
@@ -25,6 +25,8 @@ pub struct Policy {
     pub merge_ms: u64,
 }
 
+/// Versions of a document that are kept until the frontend says otherwise.
+const KEEP: usize = 50;
 const DAY: u64 = 24 * 60 * 60 * 1000;
 const MB: u64 = 1024 * 1024;
 
@@ -32,7 +34,6 @@ impl Default for Policy {
     fn default() -> Self {
         Self {
             max_age_ms: 30 * DAY,
-            max_versions: 100,
             max_doc_bytes: 20 * MB,
             max_total_bytes: 200 * MB,
             max_version_bytes: 5 * MB,
@@ -89,6 +90,8 @@ struct Doc {
 pub struct History {
     dir: PathBuf,
     policy: Policy,
+    /// How many versions of a document to keep. 0: store no new ones.
+    keep: AtomicUsize,
 }
 
 /// FNV-1a: stable across versions of the app, unlike the hasher in std.
@@ -108,7 +111,14 @@ impl History {
         Self {
             dir: app_data.join("history"),
             policy,
+            keep: AtomicUsize::new(KEEP),
         }
+    }
+
+    /// Follows the setting for the number of versions. Switching the history
+    /// off keeps the versions there are until they are too old.
+    pub fn set_keep(&self, versions: usize) {
+        self.keep.store(versions, Ordering::Relaxed);
     }
 
     /// The folder of a document. Two paths with the same hash get their own.
@@ -172,7 +182,8 @@ impl History {
         kind: Kind,
         now: u64,
     ) -> Result<bool, String> {
-        if content.len() as u64 > self.policy.max_version_bytes {
+        let off = self.keep.load(Ordering::Relaxed) == 0;
+        if off || content.len() as u64 > self.policy.max_version_bytes {
             return Ok(false);
         }
         let dir = self.doc_dir(path);
@@ -239,12 +250,15 @@ impl History {
 
     /// Drops versions over the limits. The newest one always stays.
     fn trim_doc(&self, dir: &Path, now: u64) {
+        let keep = match self.keep.load(Ordering::Relaxed) {
+            0 => usize::MAX,
+            n => n,
+        };
         let mut bytes = 0;
         for (i, v) in Self::versions(dir).iter().enumerate() {
             bytes += v.size;
             let old = now.saturating_sub(v.time) > self.policy.max_age_ms;
-            if i > 0 && (old || i >= self.policy.max_versions || bytes > self.policy.max_doc_bytes)
-            {
+            if i > 0 && (old || i >= keep || bytes > self.policy.max_doc_bytes) {
                 let _ = fs::remove_file(dir.join(&v.id));
             }
         }
@@ -399,12 +413,12 @@ mod tests {
     fn limits_by_number_size_and_age() {
         let d = TestDir::new();
         let policy = Policy {
-            max_versions: 3,
             max_doc_bytes: 25,
             max_version_bytes: 20,
             ..Default::default()
         };
         let h = History::new(d.path(), policy);
+        h.set_keep(3);
         let p = Path::new("/n/a.md");
         for i in 0..6 {
             h.save(p, &format!("v{i}"), None, Kind::Manual, T + i)
@@ -421,6 +435,28 @@ mod tests {
             .unwrap());
         h.save(p, "new", None, Kind::Manual, T + 40 * DAY).unwrap();
         assert_eq!(texts(&h, p), [(Kind::Manual, "new".into())]);
+    }
+
+    #[test]
+    fn a_smaller_number_applies_at_the_next_save_and_off_deletes_nothing() {
+        let d = TestDir::new();
+        let h = History::new(d.path(), Policy::default());
+        let p = Path::new("/n/a.md");
+        let save = |i: u64| h.save(p, &format!("v{i}"), None, Kind::Manual, T + i);
+        for i in 0..60 {
+            save(i).unwrap();
+        }
+        assert_eq!(h.list(p).len(), KEEP);
+        h.set_keep(0);
+        assert_eq!(save(60), Ok(false));
+        h.clean(T + 61);
+        assert_eq!(h.list(p).len(), KEEP);
+        h.set_keep(20);
+        assert_eq!(save(61), Ok(true));
+        assert_eq!(h.list(p).len(), 20);
+        h.set_keep(0);
+        h.clean(T + 31 * DAY);
+        assert!(h.list(p).is_empty());
     }
 
     #[test]

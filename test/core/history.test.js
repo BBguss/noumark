@@ -9,7 +9,7 @@ test('every save hands the new and the previous text to the version history', as
   app.type(app.$('#source'), 'one\n2\n');
   app.key('s', { ctrlKey: true });
   await until(() => app.called('history_save').length);
-  expect(app.called('history_save')).toEqual([{ path: FILE, content: 'one\n2\n', before: 'one\ntwo\n', manual: false }]);
+  expect(app.called('history_save')).toEqual([{ path: FILE, content: 'one\n2\n', before: 'one\ntwo\n', manual: false, keep: 50 }]);
   expect(app.onDisk(FILE)).toBe('one\r\n2\r\n');
 });
 
