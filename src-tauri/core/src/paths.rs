@@ -28,11 +28,12 @@ pub fn normalize(p: &Path) -> PathBuf {
 }
 
 /// The nearest ancestor containing `.git` (up to 5 levels), else the file's folder.
+/// `.git` can be a symbolic link, which is not followed.
 pub fn workspace_root(file: &Path) -> &Path {
     let dir = file.parent().unwrap_or(file);
     dir.ancestors()
         .take(5)
-        .find(|a| a.join(".git").exists())
+        .find(|a| a.join(".git").symlink_metadata().is_ok())
         .unwrap_or(dir)
 }
 
@@ -89,6 +90,15 @@ mod tests {
         assert_eq!(percent_decode("caf%C3%A9"), "café");
         assert_eq!(percent_decode("100%"), "100%");
         assert_eq!(percent_decode("%zz"), "%zz");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn looking_for_the_repository_follows_no_link() {
+        let t = TestDir::new();
+        let doc = t.file("repo/docs/a.md", "");
+        t.link_far("repo/.git", Path::new("/gone/share"));
+        assert_eq!(workspace_root(&doc), t.path().join("repo"));
     }
 
     #[test]
