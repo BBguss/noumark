@@ -17,11 +17,12 @@ pub struct Probe {
     busy: Arc<Mutex<HashSet<String>>>,
 }
 
-fn exists(path: &Path) -> bool {
-    match fs::metadata(path) {
+/// `None` when a link on the way leads to another computer.
+fn exists(path: &Path, shares: &[String]) -> Option<bool> {
+    Some(match fs::metadata(links::reachable(path, shares)?) {
         Ok(_) => true,
         Err(e) => e.kind() == io::ErrorKind::PermissionDenied,
-    }
+    })
 }
 
 /// What can hang on its own: a network share or a drive letter.
@@ -48,7 +49,7 @@ impl Probe {
         paths: &[String],
         shares: &[String],
         patience: Duration,
-        exists: fn(&Path) -> bool,
+        exists: fn(&Path, &[String]) -> Option<bool>,
     ) -> Vec<Option<bool>> {
         let end = Instant::now() + patience;
         let mut drives: HashMap<String, Vec<(usize, PathBuf)>> = HashMap::new();
@@ -65,9 +66,10 @@ impl Probe {
                 continue;
             }
             let (tx, busy) = (tx.clone(), Arc::clone(&self.busy));
+            let shares = shares.to_vec();
             thread::spawn(move || {
                 for (i, path) in files {
-                    let _ = tx.send((i, exists(&path)));
+                    let _ = tx.send((i, exists(&path, &shares)));
                 }
                 busy.lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -77,7 +79,7 @@ impl Probe {
         drop(tx);
         let mut out = vec![None; paths.len()];
         while let Ok((i, found)) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-            out[i] = Some(found);
+            out[i] = found;
         }
         out
     }
@@ -119,7 +121,7 @@ mod tests {
 
     #[test]
     fn other_computers_are_only_asked_when_the_user_opened_something_there() {
-        let asked: fn(&Path) -> bool = |_| true;
+        let asked: fn(&Path, &[String]) -> Option<bool> = |_, _| Some(true);
         let paths = ["//nas/notes/a.md".to_string(), on_drive('n')];
         let probe = Probe::default();
         let share = r"\\nas\notes".to_string();
@@ -133,16 +135,31 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_another_computer_is_not_followed() {
+        let (d, other) = (TestDir::new(), TestDir::new());
+        other.file("a.md", "");
+        let opened = d.link_far("far", other.path());
+        let paths = ["far", "far/a.md", "gone.md"].map(|p| text(&d.path().join(p)));
+        let probe = Probe::default();
+        assert_eq!(probe.check(&paths, &[], LONG), [None, None, Some(false)]);
+        assert_eq!(
+            probe.check(&paths, &opened, LONG),
+            [Some(true), Some(true), Some(false)]
+        );
+    }
+
     #[test]
     fn a_drive_that_does_not_answer_holds_up_nothing_and_is_asked_once() {
         use std::sync::atomic::{AtomicU32, Ordering};
         static ASKED: AtomicU32 = AtomicU32::new(0);
-        let exists: fn(&Path) -> bool = |p| {
+        let exists: fn(&Path, &[String]) -> Option<bool> = |p, _| {
             if p.to_string_lossy().contains("z:") {
                 ASKED.fetch_add(1, Ordering::SeqCst);
                 thread::sleep(Duration::from_millis(400));
             }
-            true
+            Some(true)
         };
         let paths = [on_drive('z'), on_drive('n')];
         let probe = Probe::default();

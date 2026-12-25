@@ -262,16 +262,18 @@ pub async fn create_file(
     name: String,
     content: String,
 ) -> Res<String> {
+    let shares = crate::shares(&app);
     run(app, move |_| {
-        files::create(Path::new(&dir), &name, &content).map(text)
+        files::create(Path::new(&dir), &name, &content, &shares).map(text)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn create_folder(app: AppHandle, dir: String, name: String) -> Res<String> {
+    let shares = crate::shares(&app);
     run(app, move |_| {
-        files::create_folder(Path::new(&dir), &name).map(text)
+        files::create_folder(Path::new(&dir), &name, &shares).map(text)
     })
     .await
 }
@@ -303,10 +305,11 @@ pub async fn rename_preview(
     path: String,
     name: String,
 ) -> Res<RenamePreview> {
+    let shares = crate::shares(&app);
     run(app, move |f| {
         let path = Path::new(&path);
         let root = Path::new(&root);
-        let target = files::rename_target(path, &name, root)?;
+        let target = files::rename_target(path, &name, root, &shares)?;
         Ok(RenamePreview {
             affected: f.index.read(root, |index| index.affected(path, &target))?,
             path: text(target),
@@ -324,10 +327,14 @@ pub async fn rename_file(
     update_links: bool,
     keep: Keep,
 ) -> Res<Renamed> {
+    let shares = crate::shares(&app);
     run(app.clone(), move |f| {
         f.history.set_keep(keep);
         let path = Path::new(&path);
-        f.index.change(Path::new(&root), |index| {
+        let root = Path::new(&root);
+        // First of all: this makes sure that the path may be accessed.
+        let target = files::rename_target(path, &name, root, &shares)?;
+        f.index.change(root, |index| {
             let watched = path
                 .is_dir()
                 .then(|| crate::stop_watching(&app, path))
@@ -338,7 +345,7 @@ pub async fn rename_file(
                 &f.history,
                 &f.copies(),
                 path,
-                &name,
+                &target,
                 update_links,
                 now,
             );
@@ -356,7 +363,8 @@ pub async fn rename_file(
 /// Moves a file to the Recycle Bin. False means the user decided to keep it.
 #[tauri::command]
 pub async fn trash_file(app: AppHandle, path: String) -> Res<bool> {
-    run(app, move |_| files::trash(Path::new(&path))).await
+    let shares = crate::shares(&app);
+    run(app, move |_| files::trash(Path::new(&path), &shares)).await
 }
 
 #[derive(Serialize)]
@@ -402,8 +410,9 @@ fn raw<const N: usize>(request: &Request<'_>, headers: [&str; N]) -> Res<(Vec<u8
 #[tauri::command]
 pub async fn save_image(app: AppHandle, request: Request<'_>) -> Res<assets::Saved> {
     let (bytes, [document, folder, name]) = raw(&request, ["x-document", "x-folder", "x-name"])?;
+    let shares = crate::shares(&app);
     run(app, move |_| {
-        assets::save_image(Path::new(&document), &folder, &name, &bytes)
+        assets::save_image(Path::new(&document), &folder, &name, &bytes, &shares)
     })
     .await
 }
@@ -416,8 +425,9 @@ pub async fn add_image(
     folder: String,
     source: String,
 ) -> Res<assets::Saved> {
+    let shares = crate::shares(&app);
     run(app, move |_| {
-        assets::add_image(Path::new(&document), &folder, Path::new(&source))
+        assets::add_image(Path::new(&document), &folder, Path::new(&source), &shares)
     })
     .await
 }
