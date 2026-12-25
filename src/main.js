@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { openFile, scheduleSave, flushSave, reloadFromDisk } from './document.js';
+import { openFile, scheduleSave, flushSave, settle, reloadFromDisk } from './document.js';
 import { win, $, app, docEl, scroller, sourceEl, toast } from './dom.js';
 import { startBlockEdit, commitBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
 import { pickFile } from './files.js';
@@ -136,11 +136,27 @@ $('#btn-mode').addEventListener('click', () => (state.path ? setMode(state.mode 
 
 $('#win-min').addEventListener('click', () => win.minimize());
 $('#win-max').addEventListener('click', () => win.toggleMaximize());
-$('#win-close').addEventListener('click', async () => {
-  if (state.blockEdit) commitBlockEdit();
-  await flushSave();
-  win.close();
-});
+$('#win-close').addEventListener('click', () => win.close());
+
+// Every way to close the window ends here: the button, Alt+F4, the taskbar.
+let closing = false;
+let closeFailed = false;
+function onCloseRequested(e) {
+  e.preventDefault();
+  if (closing) return;
+  closing = true;
+  return settle()
+    .catch((error) => {
+      // An unexpected error must not make the window impossible to close.
+      console.error(error);
+      const again = closeFailed;
+      closeFailed = true;
+      return again;
+    })
+    .then((ok) => ok && win.destroy())
+    .finally(() => (closing = false));
+}
+
 win.onResized(async () => {
   const max = await win.isMaximized();
   $('#win-max').innerHTML = max ? '&#xE923;' : '&#xE922;';
@@ -258,6 +274,7 @@ async function init() {
   initResizer($('#rz-toc'), 'tocW', -1, 160, 440);
   new ResizeObserver(() => fitWide()).observe(scroller);
   try {
+    win.onCloseRequested(onCloseRequested);
     await listen('open-file', (e) => openFile(e.payload));
     listen('file-changed', (e) => {
       if (e.payload !== state.path) return;
