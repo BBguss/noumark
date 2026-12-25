@@ -221,6 +221,8 @@ export const STRINGS = {
     'callout.important': 'Important',
     'callout.warning': 'Warning',
     'callout.caution': 'Caution',
+
+    'doc.untitled': 'Untitled',
   },
 
   id: {
@@ -434,6 +436,8 @@ export const STRINGS = {
     'callout.important': 'Penting',
     'callout.warning': 'Peringatan',
     'callout.caution': 'Hati-hati',
+
+    'doc.untitled': 'Tanpa judul',
   },
 };
 
