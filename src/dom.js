@@ -41,6 +41,12 @@ export function borrowFocus(el) {
 /** So that the arrow and page keys scroll the document. */
 export const focusDocument = () => scroller.focus({ preventScroll: true });
 
+export function selectRange(range) {
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 /** How to scroll to a place: Windows can be set to show less motion. */
 export const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 

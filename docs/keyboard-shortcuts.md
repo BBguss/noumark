@@ -62,7 +62,8 @@
 
 | Action | Shortcut |
 |---|---|
-| Formatting toolbar | select text (drag, or double-click a word) |
+| Formatting toolbar | select text (drag, or double-click a word); <kbd>Tab</kbd> goes to it, <kbd>←</kbd> / <kbd>→</kbd> along it, <kbd>Esc</kbd> back to the text |
+| Select text without a mouse | find it with <kbd>Ctrl</kbd>+<kbd>F</kbd>; after <kbd>Esc</kbd> the match is selected, and <kbd>Shift</kbd>+arrow keys change the selection |
 | Bold / italic | <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd> (with text selected, or in the source editor) |
 | Undo / redo (reading mode) | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> |
 | Edit a block's Markdown | **Edit Markdown** on the toolbar, or double-click a code block, diagram, formula, image or HTML |

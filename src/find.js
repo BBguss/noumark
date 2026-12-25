@@ -3,7 +3,7 @@
 
 import { history } from './core/api.js';
 import { applyToTextarea, compile, findAll, nearest, replaceAll, replaceNext } from './core/findreplace.js';
-import { $, borrowFocus, docEl, scroller, smooth, sourceEl, toast } from './dom.js';
+import { $, borrowFocus, docEl, scroller, selectRange, smooth, sourceEl, toast } from './dom.js';
 import { closeHistory } from './history.js';
 import { setMode } from './layout.js';
 import { clearSource, sourceRanges } from './source-marks.js';
@@ -46,6 +46,7 @@ export function openFind({ replace = false } = {}) {
 
 export function closeFind() {
   if (!isShown()) return;
+  const match = !editing() && find.marks[find.idx];
   $('#findbar').hidden = true;
   find.replace = false;
   find.hits = [];
@@ -54,6 +55,8 @@ export function closeFind() {
   clearSource();
   if (editing()) sourceEl.focus(); // the match is selected there
   else find.leave();
+  // As in a browser. The keyboard has no other way to select text on the page.
+  if (match) selectRange(match);
 }
 
 /** Everything on the page that matches. */

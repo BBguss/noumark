@@ -105,6 +105,8 @@ Select some text while reading (drag across it, or double-click a word) and a sm
 | Table | Outside a table, inserts a new 3-column table below the block. Inside a table, it inserts or deletes rows and columns. |
 | Edit Markdown | Opens the block's Markdown source (see below). |
 
+Without a mouse: find the text with <kbd>Ctrl</kbd>+<kbd>F</kbd> and press <kbd>Esc</kbd>, which leaves the match selected. <kbd>Shift</kbd>+arrow keys change the selection and show the toolbar, <kbd>Tab</kbd> goes to it, the arrow keys move along its buttons, and <kbd>Esc</kbd> goes back to the text.
+
 Every change is saved straight away. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes it.
 
 ### Block editing

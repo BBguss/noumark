@@ -33,6 +33,8 @@ export function openMenu(items, { x = 0, y = 0, opener = null, right = false } =
       );
     })
     .join('');
+  // A press on an entry leaves the focus and the selected text alone.
+  el.addEventListener('mousedown', (e) => e.preventDefault());
   document.body.append(el);
 
   if (opener) {

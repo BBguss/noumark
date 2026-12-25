@@ -20,6 +20,18 @@ export async function until(check, what = String(check)) {
   throw new Error(`timed out waiting for: ${what}`);
 }
 
+// jsdom moves the selection into whatever gets the focus. Browsers do so only
+// for text fields; with a button the text on the page stays selected.
+const { focus } = HTMLElement.prototype;
+HTMLElement.prototype.focus = function (...args) {
+  const selection = document.getSelection();
+  const range = selection.rangeCount ? selection.getRangeAt(0) : null;
+  focus.apply(this, args);
+  if (!range || this.matches('input, textarea')) return;
+  selection.removeAllRanges();
+  selection.addRange(range);
+};
+
 function stubBrowser() {
   globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
   globalThis.ResizeObserver ??= class {
