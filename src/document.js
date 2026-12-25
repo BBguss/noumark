@@ -54,8 +54,8 @@ export async function openFile(path, opts = {}) {
   if (state.mode === 'edit') sourceEl.value = state.source;
   renderDoc();
   requestAnimationFrame(() => {
+    scroller.scrollTop = opts.scroll ?? 0;
     if (opts.hash) scrollToId(opts.hash, false);
-    else scroller.scrollTop = opts.scroll ?? 0;
   });
 
   const name = basename(path);
@@ -78,6 +78,7 @@ function takeOver(doc, source) {
   state.eols = eols;
   state.encoding = doc.encoding;
   state.stamp = doc.stamp;
+  state.docRoot = doc.root;
   state.readOnly = doc.readOnly;
   state.pendingReload = false;
   sourceEl.readOnly = !!doc.readOnly;

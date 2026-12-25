@@ -55,6 +55,40 @@ describe('HTML in a document', () => {
   });
 });
 
+describe('GitHub conventions', () => {
+  const slugs = (md) => render(md).toc.map((h) => h.id);
+
+  test('heading anchors are the ones GitHub makes', () => {
+    expect(slugs('# snake_case_name')).toEqual(['snake_case_name']);
+    expect(slugs('# Install & run')).toEqual(['install--run']);
+    expect(slugs('# 🚀 Start')).toEqual(['-start']);
+    expect(slugs('# a -- b "quoted"')).toEqual(['a----b-quoted']);
+    expect(slugs('# What\'s `new()` in *v1.2*?')).toEqual(['whats-new-in-v12']);
+    expect(slugs('# Same\n# Same\n# Same 1')).toEqual(['same', 'same-1', 'same-1-1']);
+    expect(slugs('# Über größe')).toEqual(['über-größe']);
+  });
+
+  test('a leading slash means the root of the repository', () => {
+    const where = { dir: 'C:\\repo\\docs', root: 'C:\\repo' };
+    expect(srcs('![](/img/a.png)', where)).toEqual([file('C:\\repo\\img\\a.png')]);
+  });
+
+  test('srcset is resolved like src', () => {
+    const el = dom('<picture><source srcset="d.png, d%202.png 2x"><img src="l.png" srcset="https://a.b/x.png 1x, \\\\evil\\s\\y.png 2x"></picture>');
+    expect(el.querySelector('source').getAttribute('srcset')).toBe(`${file('C:\\repo\\docs\\d.png')}, ${file('C:\\repo\\docs\\d 2.png')} 2x`);
+    expect(el.querySelector('img').getAttribute('srcset')).toBe('https://a.b/x.png 1x');
+  });
+
+  test('images for the dark or light theme follow the theme of the app', () => {
+    const md = '![](a.png#gh-dark-mode-only) ![](b.png#gh-light-mode-only)\n\n<picture><source media="(prefers-color-scheme: dark)" srcset="d.png"><img src="l.png"></picture>';
+    const shown = (dark) => [...dom(md, { dir: 'C:\\r', dark }).querySelectorAll('p > img')].map((i) => !i.hidden);
+    const media = (dark) => dom(md, { dir: 'C:\\r', dark }).querySelector('source').media;
+    expect(shown(true)).toEqual([true, false]);
+    expect(shown(false)).toEqual([false, true]);
+    expect([media(true), media(false)]).toEqual(['all', 'not all']);
+  });
+});
+
 test('blocks know their source lines', () => {
   const el = dom('# a\n\ntext\n\n- [ ] task\n');
   expect([...el.children].map((e) => e.dataset.src)).toEqual(['0:1', '2:3', '4:5']);

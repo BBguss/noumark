@@ -10,6 +10,7 @@ export const state = {
   encoding: 'utf-8',
   stamp: null,
   readOnly: null,
+  docRoot: null, // where "/…" links and images start
   blocks: new Set(),
   toc: [],
   files: [],

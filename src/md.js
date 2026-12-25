@@ -29,13 +29,23 @@ const KEY = `k${crypto.getRandomValues(new Uint32Array(2)).join('')}-`;
 const own = (value) => KEY + value;
 const OWN_ATTRS = new Set(['data-src', 'data-ln', 'data-line', 'data-math']);
 
-export function slugify(text) {
-  return text
-    .toLowerCase()
+/** The anchor GitHub gives a heading. */
+export const slugify = (text) =>
+  text
     .trim()
-    .replace(/[^\p{L}\p{N}\s-]/gu, '')
-    .replace(/\s+/g, '-');
-}
+    .toLowerCase()
+    .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\- ]/gu, '')
+    .replaceAll(' ', '-');
+
+// The slug comes from the text as written: the typographer, which runs later,
+// turns "--" into a dash that GitHub's anchors don't have.
+md.core.ruler.after('inline', 'heading_text', ({ tokens }) => {
+  tokens.forEach((tok, i) => {
+    if (tok.type !== 'heading_open') return;
+    const parts = tokens[i + 1].children.filter((c) => ['text', 'text_special', 'code_inline'].includes(c.type));
+    tok.meta = { slug: slugify(parts.map((c) => c.content).join('')) || 'section' };
+  });
+});
 
 // Tags top-level blocks with their source line range (data-src="start:end")
 // so a rendered block can be mapped back to the Markdown it came from.
@@ -57,7 +67,7 @@ md.core.ruler.push('noumark', (st) => {
         .filter((c) => c.type === 'text' || c.type === 'code_inline')
         .map((c) => c.content)
         .join('');
-      const base = slugify(text) || 'section';
+      const base = tok.meta.slug;
       let slug = base;
       for (let n = 1; seen.has(slug); n++) slug = `${base}-${n}`;
       seen.add(slug);
@@ -134,8 +144,8 @@ function renderFrontMatter(yaml, lineCount) {
 // An instance of its own: Mermaid uses the shared one, which must not get these hooks.
 const DOMPurify = createDOMPurify(window);
 
-// Where the document being rendered lives. Set for the duration of render().
-let place = { dir: '' };
+// Where the document being rendered lives and how it is shown. Set by render().
+let place = {};
 
 const shareOf = (path) => path.replace(/\//g, '\\').match(/^\\\\[^\\?.]+[^\\]*\\+[^\\]+/)?.[0].toLowerCase();
 
@@ -145,7 +155,8 @@ function imageUrl(src) {
   if (src.startsWith('//')) return `https:${src}`;
   const file = decodeUri(src.split(/[?#]/)[0]);
   if (!file) return null;
-  const path = joinPath(place.dir, file);
+  // Like on GitHub, a leading slash is the root of the repository.
+  const path = joinPath(/^[\\/](?![\\/])/.test(file) ? place.root || place.dir : place.dir, file);
   // On another computer: only from the share the document itself is on. The core
   // checks this once more.
   if (/^[\\/]{2}/.test(path) && (!shareOf(path) || shareOf(path) !== shareOf(place.dir))) return null;
@@ -172,8 +183,38 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
   }
 });
 
+/** Rewrites every address in a srcset; those that map to null are left out. */
+function mapSrcset(value, map) {
+  const out = [];
+  for (let rest = value; (rest = rest.replace(/^[\s,]+/, '')); ) {
+    let [url] = rest.match(/^\S+/);
+    rest = rest.slice(url.length);
+    let size = '';
+    if (url.endsWith(',')) url = url.replace(/,+$/, '');
+    else {
+      [size] = rest.match(/^[^,]*/);
+      rest = rest.slice(size.length);
+    }
+    const to = map(url);
+    if (to) out.push(to + size.trimEnd());
+  }
+  return out.join(', ');
+}
+
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  if (node.nodeName !== 'IMG') return;
+  if (node.nodeName !== 'IMG' && node.nodeName !== 'SOURCE') return;
+  if (node.hasAttribute('srcset')) node.setAttribute('srcset', mapSrcset(node.getAttribute('srcset'), imageUrl));
+  if (node.nodeName === 'SOURCE') {
+    // "Dark" means the theme of the app, which can differ from that of Windows.
+    const scheme = node.getAttribute('media')?.match(/^\s*\(prefers-color-scheme:\s*(dark|light)\)\s*$/)?.[1];
+    if (scheme) node.setAttribute('media', (scheme === 'dark') === !!place.dark ? 'all' : 'not all');
+    return;
+  }
+  const only = node.getAttribute('src')?.match(/#gh-(dark|light)-mode-only$/)?.[1];
+  if (only) {
+    node.setAttribute('data-scheme', only);
+    node.toggleAttribute('hidden', (only === 'dark') !== !!place.dark);
+  }
   const src = node.getAttribute('src') || '';
   const url = imageUrl(src);
   if (url) node.setAttribute('src', url);
@@ -193,10 +234,11 @@ const SANITIZE = {
 /**
  * Renders Markdown to sanitised HTML.
  * @param {string} source
- * @param {{dir?: string}} [where]  folder of the document, for its images
+ * @param {{dir?: string, root?: string, dark?: boolean}} [where]  folder of the
+ *   document and of its repository, and whether the theme is dark, for images
  */
 export function render(source, where = {}) {
-  place = { dir: '', ...where };
+  place = { dir: '', root: '', ...where };
   let text = source;
   let head = '';
   const fm = text.match(FRONT_MATTER);
