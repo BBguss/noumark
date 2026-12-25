@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error;
 use crate::paths::normalize;
+use crate::text::decode;
 
 static TMP_SEQ: AtomicU32 = AtomicU32::new(0);
 
@@ -154,27 +155,14 @@ pub fn relative(from_dir: &Path, target: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Decodes a text file: UTF-8 (with or without BOM) or UTF-16 with a BOM.
-/// Returns `None` for binary content.
+/// The text of a file for searching and scanning, in any encoding the app can
+/// open. Returns `None` for binary content.
 pub fn decode_text(bytes: &[u8]) -> Option<String> {
-    let utf16 = |unit: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| unit([c[0], c[1]]))
-            .collect();
-        String::from_utf16_lossy(&units)
-    };
-    if bytes.starts_with(&[0xff, 0xfe]) {
-        return Some(utf16(u16::from_le_bytes));
-    }
-    if bytes.starts_with(&[0xfe, 0xff]) {
-        return Some(utf16(u16::from_be_bytes));
-    }
-    if bytes[..bytes.len().min(8192)].contains(&0) {
+    let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+    if !utf16 && bytes[..bytes.len().min(8192)].contains(&0) {
         return None;
     }
-    let text = String::from_utf8_lossy(bytes);
-    Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+    Some(decode(bytes).text)
 }
 
 #[cfg(test)]
@@ -248,6 +236,7 @@ mod tests {
         assert_eq!(decode_text(b"\xef\xbb\xbfhi").as_deref(), Some("hi"));
         assert_eq!(decode_text(b"\xff\xfeh\0i\0").as_deref(), Some("hi"));
         assert_eq!(decode_text(b"\xfe\xff\0h\0i").as_deref(), Some("hi"));
+        assert_eq!(decode_text(b"caf\xe9").as_deref(), Some("café"));
         assert_eq!(decode_text(b"PK\x03\x04\0\0"), None);
         assert_eq!(decode_text(b"").as_deref(), Some(""));
     }

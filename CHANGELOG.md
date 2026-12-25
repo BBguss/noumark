@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Tabs. The first file keeps the plain title; tabs appear from the second one on. A click opens a file in the current tab, `Ctrl+click` or the middle button in a new one. `Ctrl+Tab`, `Ctrl+W` and `Ctrl+Shift+T` switch, close and reopen, and the tabs of the last time come back.
 - New files (`Ctrl+N`) and **Save as** (`Ctrl+Shift+S`). Text that has no file yet is kept as a draft and is back the next time, also after a crash.
 - A File menu on the logo in the title bar.
+- GitHub callouts: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]`.
+- Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
+- Every save keeps a version of the document on your computer, for up to 30 days and 200 MB.
 
 ### Changed
 

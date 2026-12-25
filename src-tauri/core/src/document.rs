@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::error;
 use crate::paths::workspace_root;
 use crate::text::{decode, encode, Encoding};
 
@@ -60,8 +61,7 @@ fn stamp(bytes: &[u8]) -> String {
 fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
     let size = fs::metadata(path)?.len();
     if size > MAX_SIZE {
-        let msg = format!("the file is larger than {} MB", MAX_SIZE / 1024 / 1024);
-        return Err(io::Error::other(msg));
+        return Err(io::Error::other(error::TOO_LARGE));
     }
     fs::read(path)
 }

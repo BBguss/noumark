@@ -5,7 +5,7 @@
 // Then both sets of changes are merged, or the user decides.
 
 import { invoke } from '@tauri-apps/api/core';
-import { files } from './core/api.js';
+import { errorText, history } from './core/api.js';
 import { samePath } from './core/documents.js';
 import { touchRecent } from './core/recents.js';
 import { ask } from './dialog.js';
@@ -15,7 +15,7 @@ import { saveAs } from './files.js';
 import { showMode } from './layout.js';
 import { joinEol, merge3, splitEol } from './lines.js';
 import { updateNav, scrollToId } from './navigation.js';
-import { basename, dirname } from './paths.js';
+import { basename } from './paths.js';
 import { renderDoc } from './render.js';
 import { isOpen, newDocument, state } from './state.js';
 import { t } from './strings.js';
@@ -51,7 +51,7 @@ export async function openFile(path, opts = {}) {
     try {
       doc = await readFile(path);
     } catch (e) {
-      toast(t('open.failed', { error: e }));
+      toast(t('open.failed', { error: errorText(e) }));
       return 'failed';
     }
     if (!isTurn(turn)) return 'superseded';
@@ -275,6 +275,7 @@ async function write() {
     return failed(e);
   }
   state.saveError = null;
+  if (result.status === 'saved') history.save(path, source, state.lastWritten).catch(console.error);
   if (result.status === 'conflict') return resolveConflict(result.disk);
   if (result.status === 'missing') return resolveMissing();
   if (result.status === 'unencodable') return resolveCharacter(result.character);
@@ -286,8 +287,8 @@ async function write() {
 }
 
 function failed(error) {
-  if (!state.saveError) toast(t('save.failed', { error }));
-  state.saveError = String(error);
+  if (!state.saveError) toast(t('save.failed', { error: errorText(error) }));
+  state.saveError = errorText(error);
   setSaveState('error');
   // Often a virus scanner or a sync tool that holds the file for a moment.
   clearTimeout(state.saveTimer);
@@ -295,27 +296,10 @@ function failed(error) {
   return false;
 }
 
-/**
- * Writes the open document to another file, which becomes the file of its tab.
- * The old file keeps what it has. Replacing `path` must be confirmed already.
- */
-export async function writeAs(path) {
+/** Goes on with `path`, where the open document was just saved, as the file of this tab. */
+export async function adopt(path) {
   while (saving) await saving;
   clearTimeout(state.saveTimer);
-  const from = state.path;
-  let text = joinEol(state.source, state.lastWritten, state.eols).raw;
-  if (from && !samePath(dirname(from), dirname(path))) text = (await files.rebaseLinks(text, from, path)).source;
-  const put = (encoding, base) => invoke('save_document', { path, text, encoding, base });
-  let { encoding } = state;
-  let stamp = null;
-  let result = await put(encoding, stamp);
-  // A file that is there already, and a character its encoding doesn't have.
-  for (let i = 0; i < 2 && result.status !== 'saved'; i++) {
-    if (result.status === 'conflict') stamp = result.disk.stamp;
-    if (result.status === 'unencodable') encoding = 'utf-8';
-    result = await put(encoding, stamp);
-  }
-  if (result.status !== 'saved') throw t('save.asChanged');
   const doc = await readFile(path);
   const { value, selectionStart, selectionEnd, scrollTop } = sourceEl;
   Object.assign(state, { path, untitled: null, saveError: null, paused: false });
@@ -323,6 +307,7 @@ export async function writeAs(path) {
   state.caret = value === state.source ? [selectionStart, selectionEnd, scrollTop] : null;
   present({ scroll: scroller.scrollTop });
   refreshTree({ force: true });
+  return doc;
 }
 
 async function resolveConflict(disk) {

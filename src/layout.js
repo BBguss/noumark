@@ -54,6 +54,7 @@ export function applyLayout() {
   app.classList.toggle('no-sidebar', !prefs.sidebar);
   app.classList.toggle('no-outline', !prefs.outline);
   app.dataset.font = prefs.font;
+  sourceEl.spellcheck = prefs.spellcheck;
   root.setProperty('--zoom', prefs.zoom / 100);
   root.setProperty('--fs', `${prefs.fontSize}px`);
   root.setProperty('--lh', prefs.lineHeight);

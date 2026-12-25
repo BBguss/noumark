@@ -1,12 +1,13 @@
 // The Windows dialogs for opening and saving, and actions on a file.
 
-import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { errorText, files } from './core/api.js';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { errorText, files, history } from './core/api.js';
 import { samePath } from './core/documents.js';
-import { flushSave, openFile, writeAs } from './document.js';
+import { askTarget, suggestName, writeTo } from './core/saveas.js';
+import { adopt, flushSave, openFile, readFile } from './document.js';
 import { toast } from './dom.js';
 import { commitBlockEdit } from './editing.js';
-import { basename, dirname, joinPath } from './paths.js';
+import { MD_RE, basename, dirname } from './paths.js';
 import { isOpen, state } from './state.js';
 import { t } from './strings.js';
 import { activeTab, tabName, tabOf } from './tabs.js';
@@ -27,39 +28,29 @@ export async function openFiles(paths, opts = {}) {
   for (const path of paths) await openFile(path, { newTab: paths.length > 1, ...opts });
 }
 
-/** A file name made from the first heading or line of a text. */
-export function nameFor(source) {
-  const line = source.match(/^#{1,6}[ \t]+(.+)$/m)?.[1] ?? source.match(/\S.*/)?.[0] ?? '';
-  const name = line
-    .replace(/[\p{C}\\/:*?"<>|#*_`~[\]()]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60)
-    .replace(/[. ]+$/, '');
-  return name;
-}
-
 /** Asks for a file and saves the open document there. Resolves to whether it did. */
 export async function saveAs() {
   if (!isOpen()) return false;
   if (state.readOnly === 'undecodable') return toast(t('readonly.undecodable')), false;
   if (state.blockEdit) commitBlockEdit();
   const tab = activeTab().id;
-  const name = `${nameFor(state.source) || tabName(state)}.md`;
-  const path = await saveDialog({
-    defaultPath: state.path ?? (state.root ? joinPath(state.root, name) : name),
-    filters: [MARKDOWN(), { name: t('open.all'), extensions: ['*'] }],
-  });
-  if (!path || activeTab().id !== tab) return false;
-  if (samePath(path, state.path)) return flushSave();
-  if (tabOf(path)) return toast(t('save.asOpen', { name: basename(path) })), false;
+  const { path } = state;
+  const name = path ? basename(path).replace(MD_RE, '') : suggestName(state.source, tabName(state));
+  const target = await askTarget({ dir: path ? dirname(path) : (state.root ?? undefined), name });
+  if (!target || activeTab().id !== tab) return false;
+  if (samePath(target, state.path)) return flushSave();
+  if (tabOf(target)) return toast(t('save.asOpen', { name: basename(target) })), false;
   try {
-    await writeAs(path);
+    const replaced = await readFile(target).catch(() => null);
+    await writeTo(target, state);
+    const doc = await adopt(target);
+    // So that the text that was replaced can still be found.
+    history.save(target, doc.text, replaced?.text ?? null).catch(console.error);
   } catch (e) {
     toast(t('save.failed', { error: errorText(e) }));
     return false;
   }
-  toast(t('save.asDone', { name: basename(path) }));
+  toast(t('save.asDone', { name: basename(target) }));
   return true;
 }
 

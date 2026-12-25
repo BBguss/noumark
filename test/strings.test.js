@@ -20,7 +20,7 @@ test('English and Indonesian have the same keys and placeholders', () => {
 test('every key used in the code exists, and every key is used', () => {
   const html = read('index.html');
   const code = fs
-    .readdirSync(path.join(root, 'src'))
+    .readdirSync(path.join(root, 'src'), { recursive: true })
     .filter((f) => f.endsWith('.js') && f !== 'strings.js')
     .map((f) => read(`src/${f}`))
     .join('\n');

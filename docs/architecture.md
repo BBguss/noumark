@@ -39,6 +39,20 @@ The core owns everything that touches the operating system. Logic that needs no 
 | **Links** | `resolve_link` says what a link leads to: `markdown`, `open` (a safe document or media type, or a folder), `reveal` (anything else), `network` or `missing`. The rules are in `core/src/links.rs`. `open_path` checks them again before it hands a path to Explorer, and `open_external` only takes web and mail addresses. |
 | **Images** | Local images come from the `docimg:` scheme, which serves image types only and never touches a network path the user didn't open a document from. |
 
+### `src-tauri/core` and `commands.rs`
+
+`src/commands.rs` has the commands for drafts, versions, folder work, links and pictures. Each one is a thin wrapper around a module of the core crate:
+
+| Module | What it does |
+|---|---|
+| `drafts.rs` | Text of unsaved documents, one file per draft, written so that a crash leaves the old draft or the new one. A damaged draft is skipped, never deleted. |
+| `history.rs` | A version of a document for every save, in the app data folder. Autosaves within 2 minutes become one version. Limits: 30 days, 100 versions and 20 MB per document, 200 MB in total. The first version of a file, and any version another program wrote, is kept as an original. |
+| `markdown.rs` | Finds links, wiki links and headings without rendering, and skips code. |
+| `index.rs`, `check.rs` | Which page links to which, resolving `[[page]]`, updating links after a rename; broken links and missing images. |
+| `search.rs`, `walk.rs`, `jobs.rs` | Text search and checks over a folder. They have a budget, skip binary files and stop when a newer job of the same kind starts. Results go to the frontend file by file through a channel. |
+| `files.rs`, `assets.rs` | Creating, renaming and recycling files; pictures saved next to a document in `assets/`. |
+| `error.rs` | Errors are short codes. `errorText()` in `src/core/api.js` turns them into text in the chosen language. |
+
 ## Frontend (`src/`)
 
 Plain ES modules bundled by Vite, with no UI framework, to keep startup fast and the code easy to follow.
@@ -71,6 +85,19 @@ Mermaid is imported lazily, only when a document contains a diagram.
 | `tree.js`, `palette.js`, `find.js`, `navigation.js`, `welcome.js` | Sidebar, command palette, find, history and links, start screen |
 | `dom.js`, `paths.js` | Shared element handles and small helpers |
 | `strings.js` | All interface text, in English and Indonesian; `t('key')` in code, `data-i18n*` attributes in markup |
+| `core/` | Logic without a screen, see below |
+
+`src/core/` holds logic that never looks for elements of the app by itself: it gets text or an element and returns data, so it can be tested alone.
+
+| Module | Concern |
+|---|---|
+| `api.js` | The commands of the Rust core as functions; error texts |
+| `documents.js`, `drafts.js`, `recents.js`, `saveas.js` | Open documents and their order, keeping unsaved text safe, recent and pinned files, saving under a name |
+| `findreplace.js`, `tables.js`, `smart-paste.js`, `insert-menu.js`, `toc.js`, `images.js` | Editing Markdown source: each takes the text and a position, and returns the new text |
+| `callouts.js`, `wikilinks.js` | Plugins for markdown-it |
+| `diff.js`, `viewer.js`, `diagrams.js` | Rows of a comparison; zooming a picture; diagrams as SVG and PNG |
+| `export-html.js`, `print.js`, `print.css` | The document as one HTML file, and on paper |
+
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.
 - **Block editing** replaces one rendered block with a textarea that holds `lines[start:end]`. When you commit, it splices the edited lines back into the source, saves and re-renders.

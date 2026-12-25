@@ -408,6 +408,18 @@ kbd {
   background: var(--accent-soft); border-radius: 0 10px 10px 0; color: var(--text-2);
 }
 .markdown blockquote > :last-child { margin-bottom: 0; }
+.markdown .callout { --callout: #2f6fe0; border-left-color: var(--callout); background: color-mix(in srgb, var(--callout) 9%, transparent); }
+.markdown .callout-tip { --callout: #1a8a4a; }
+.markdown .callout-important { --callout: #8250df; }
+.markdown .callout-warning { --callout: #a86400; }
+.markdown .callout-caution { --callout: #d1323a; }
+[data-theme='dark'] .markdown .callout { --callout: #6ea2ff; }
+[data-theme='dark'] .markdown .callout-tip { --callout: #5bd68a; }
+[data-theme='dark'] .markdown .callout-important { --callout: #b79cff; }
+[data-theme='dark'] .markdown .callout-warning { --callout: #f0b04a; }
+[data-theme='dark'] .markdown .callout-caution { --callout: #ff8a8a; }
+.markdown .callout-title { margin: 0 0 0.35em; color: var(--callout); font-weight: 650; }
+.markdown .callout-title::before { content: attr(data-label); }
 
 .markdown code {
   font-family: var(--font-mono); font-size: 0.86em;

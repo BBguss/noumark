@@ -1,7 +1,7 @@
 // The open tabs: switching, closing, and bringing them back the next time the
 // app starts. The document on screen lives in `state`; the others wait here.
 
-import { drafts } from './core/api.js';
+import { drafts, errorText } from './core/api.js';
 import * as D from './core/documents.js';
 import { createDraftKeeper, newDraftId, recoverable } from './core/drafts.js';
 import { fromDisk, isDirty, needsSaving, openFile, present, readFile, reloadFromDisk, setAside, settle } from './document.js';
@@ -62,7 +62,7 @@ const keeper = createDraftKeeper({
       },
     ),
   discard: drafts.discard,
-  onError: (error) => toast(t('draft.failed', { error })),
+  onError: (error) => toast(t('draft.failed', { error: errorText(error) })),
 });
 
 /**
@@ -142,7 +142,7 @@ export async function showTab(id, { hash } = {}) {
     try {
       doc = buffers.get(id) ?? (await load(tab));
     } catch (error) {
-      toast(t('open.failed', { error }));
+      toast(t('open.failed', { error: errorText(error) }));
       set(D.close(docs, id));
       return 'failed';
     }

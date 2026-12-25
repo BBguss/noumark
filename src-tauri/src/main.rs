@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use noumark_core::document::{self, Document, Outcome};
+use noumark_core::error::{from_io, REFUSED};
 use noumark_core::links::{self, Link};
 use noumark_core::paths::{self, normalize, percent_decode};
 use noumark_core::scan::{scan, Limits, Scan};
@@ -145,7 +146,7 @@ fn set_background(state: State<AppState>, color: String) -> Result<(), String> {
 // blocking the main (window) thread.
 #[tauri::command]
 async fn read_document(app: AppHandle, path: String) -> Result<Document, String> {
-    let doc = document::read(Path::new(&path)).map_err(|e| e.to_string())?;
+    let doc = document::read(Path::new(&path)).map_err(|e| from_io(&e))?;
     if let Some(share) = links::network_share(&path) {
         let state = app.state::<AppState>();
         let mut shares = state.shares.lock().unwrap();
@@ -164,7 +165,7 @@ async fn save_document(
     encoding: Encoding,
     base: Option<String>,
 ) -> Result<Outcome, String> {
-    document::save(Path::new(&path), &text, encoding, base.as_deref()).map_err(|e| e.to_string())
+    document::save(Path::new(&path), &text, encoding, base.as_deref()).map_err(|e| from_io(&e))
 }
 
 /// Saves the text next to the document under a new name, and returns its path.
@@ -175,7 +176,7 @@ async fn save_copy(
     encoding: Encoding,
     label: String,
 ) -> Result<PathBuf, String> {
-    document::save_copy(Path::new(&path), &text, encoding, &label).map_err(|e| e.to_string())
+    document::save_copy(Path::new(&path), &text, encoding, &label).map_err(|e| from_io(&e))
 }
 
 /// Watches the parent directory (not the file) so atomic-rename saves from
@@ -251,7 +252,7 @@ fn explorer(argument: &str) -> Result<(), String> {
 #[tauri::command]
 fn open_external(target: String) -> Result<(), String> {
     if !links::is_web_url(&target) {
-        return Err("refused to open this target".into());
+        return Err(REFUSED.into());
     }
     explorer(&format!("\"{target}\""))
 }
@@ -260,7 +261,7 @@ fn open_external(target: String) -> Result<(), String> {
 #[tauri::command]
 async fn open_path(app: AppHandle, path: String) -> Result<(), String> {
     if !links::can_open(&path, &shares(&app)) {
-        return Err("refused to open this file".into());
+        return Err(REFUSED.into());
     }
     explorer(&format!("\"{path}\""))
 }
@@ -268,7 +269,7 @@ async fn open_path(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 fn reveal(app: AppHandle, path: String) -> Result<(), String> {
     if path.contains('"') || !links::allowed(&path, &shares(&app)) {
-        return Err("refused to show this file".into());
+        return Err(REFUSED.into());
     }
     explorer(&format!("/select,\"{path}\""))
 }

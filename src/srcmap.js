@@ -29,6 +29,8 @@ const MASKS = [
   /!\[[^\]]*\](?:\((?:<[^>]*>|[^)\s]*)(?:\s+"[^"]*")?\)|\[[^\]]*\])/g, // images (alt text is not part of textContent)
   /\]\((?:<[^>]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\)/g, // link destinations
   /\]\[[^\]]*\]/g, // reference link labels
+  /\[\[[^[\]\n|]*?\\?\|(?=[^[\]\n]*\]\])/g, // the page of a wiki link that shows other text
+  /^[ \t>]*>[ \t]*\[!\w+\][ \t]*$/gm, // callout markers
   /<\/?[a-zA-Z][\w-]*(?=[\s/>])[^>]*>/g, // raw HTML tags
   /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?(?:#{1,6}[ \t]+)?/gm, // block prefixes
 ];

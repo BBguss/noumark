@@ -1,0 +1,48 @@
+/* Printing and "Save as PDF": only the document, in dark text on white. The
+   palette is overridden here instead of in JS, so a print started any other way
+   looks the same. */
+@page { margin: 18mm 16mm; }
+
+@media print {
+  :root, :root[data-theme='dark'] {
+    --bg: #fff !important;
+    --surface: #fff !important;
+    --surface-2: #f3f4f6 !important;
+    --text: #111 !important;
+    --text-2: #222 !important;
+    --muted: #555 !important;
+    --faint: #777 !important;
+    --code-bg: #f6f7f9 !important;
+    --zoom: 1 !important;
+    color-scheme: light;
+  }
+  html, body { height: auto; overflow: visible; background: #fff; }
+  #app, #body, #main, #scroller { display: block; height: auto; min-height: 0; overflow: visible; background: none; }
+  body > :not(#app), #titlebar, #progress, #sidebar, #outline, #editor-pane, #statusbar, .code-copy, .block-hint { display: none !important; }
+
+  .markdown, .editing .markdown {
+    max-width: none; margin: 0; padding: 0;
+    /* Screen sizes are too large on paper: 16px becomes 11pt. */
+    font-size: calc(var(--fs) * 0.92);
+    animation: none;
+  }
+  .markdown > .wide { width: auto; margin-left: 0; }
+  .markdown *, .markdown > [data-src] { box-shadow: none !important; animation: none !important; transition: none !important; }
+  .focus .markdown > * { opacity: 1; }
+  .markdown * { print-color-adjust: exact; }
+
+  .markdown :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; break-inside: avoid; }
+  .markdown :is(p, li, blockquote) { orphans: 3; widows: 3; }
+  .markdown :is(img, tr, .mermaid, .math-block, .callout-title, .frontmatter) { break-inside: avoid; }
+  .markdown .callout-title { break-after: avoid; }
+  .markdown thead { display: table-header-group; }
+  .markdown table { display: table; width: 100%; overflow: visible; }
+  .markdown :is(img, .mermaid svg) { max-width: 100% !important; max-height: 240mm; }
+  .markdown pre, .markdown pre code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
+  .markdown .katex-display { overflow: visible; }
+
+  .markdown a { color: inherit; }
+  .markdown a[href^='http']::after { content: ' (' attr(href) ')'; font-size: 0.8em; color: var(--muted); overflow-wrap: anywhere; }
+  /* Not when the text is the address already, or in a list of notes. */
+  .markdown a.bare::after, .markdown a:has(img)::after { content: none; }
+}

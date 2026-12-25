@@ -39,3 +39,15 @@ test('a middle click takes the same way as a normal click', async () => {
   await until(() => app.state.path === 'C:\\notes\\b.md');
   await tick(20);
 });
+
+test('refusals of the core are shown in the language of the app', async () => {
+  const app = await bootApp({
+    files: { [DOC]: '[x](https://example.com)' },
+    open: DOC,
+    prefs: { lang: 'id' },
+    commands: { open_external: () => Promise.reject('refused') },
+  });
+  app.$('#doc a').click();
+  await until(() => toastText(app));
+  expect(toastText(app)).toBe('Tidak bisa membuka tautan: Noumark tidak membuka jenis alamat atau file ini');
+});

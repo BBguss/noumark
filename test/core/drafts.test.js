@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createDraftKeeper, newDraftId, recoverable } from '../../src/core/drafts.js';
+import { createDraftKeeper, newDraftId, recoverable, restoreDraft } from '../../src/core/drafts.js';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -87,4 +87,12 @@ test('ids are valid file names, and only unused drafts are offered', () => {
   expect(newDraftId(Date.UTC(2026, 11, 25), 0)).toMatch(/^[a-z0-9]+-0{6}$/);
   expect(newDraftId()).toMatch(/^[a-z0-9]+-[a-z0-9]{6}$/);
   expect(recoverable([{ id: 'a' }, { id: 'b' }], [{ draft: 'a' }, { draft: null }])).toEqual([{ id: 'b' }]);
+});
+
+test('a draft of a file that changed since is merged, or left to the user', () => {
+  const draft = { base: 'a\nb\nc\nd', content: 'A\nb\nc\nd' };
+  expect(restoreDraft({ content: 'new', base: null })).toBe('new');
+  expect(restoreDraft(draft, draft.base)).toBe('A\nb\nc\nd');
+  expect(restoreDraft(draft, 'a\nb\nc\nD')).toBe('A\nb\nc\nD');
+  expect(restoreDraft(draft, 'x\nb\nc\nd')).toBeNull();
 });

@@ -9,7 +9,8 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
-use crate::fsutil::{decode_text, path_key, relative, write_atomic};
+use crate::document::{self, Document, Outcome};
+use crate::fsutil::{decode_text, path_key, relative};
 use crate::markdown::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
 use crate::paths::{is_markdown, normalize, percent_decode};
 use crate::walk::{self, Stop};
@@ -228,17 +229,13 @@ impl LinkIndex {
         let mut plan = RenamePlan::default();
         for path in paths {
             let is_self = path_key(&path) == old_key;
-            let Ok(before) = fs::read(&path).map(String::from_utf8) else {
-                plan.unreadable.push(path);
-                continue;
-            };
-            let Ok(before) = before else {
-                // Rewriting a file in another encoding could damage it.
+            let doc = document::read(&path).ok().filter(|d| d.read_only.is_none());
+            let Some(doc) = doc else {
                 plan.unreadable.push(path);
                 continue;
             };
             let after_path = if is_self { &new } else { &path };
-            let after = rewrite(&before, |link| {
+            let after = rewrite(&doc.text, |link| {
                 let hit = self
                     .resolve(&path, link)
                     .is_some_and(|p| path_key(&p) == old_key);
@@ -250,10 +247,10 @@ impl LinkIndex {
                     None
                 }
             });
-            if after != before {
+            if after != doc.text {
                 plan.edits.push(FileEdit {
                     path: after_path.clone(),
-                    before,
+                    before: doc,
                     after,
                 });
             }
@@ -330,14 +327,14 @@ pub fn resolve(from: &Path, link: &Link, root: &Path, pages: &Pages) -> Option<P
 
 pub struct FileEdit {
     pub path: PathBuf,
-    pub before: String,
+    pub before: Document,
     pub after: String,
 }
 
 #[derive(Default)]
 pub struct RenamePlan {
     pub edits: Vec<FileEdit>,
-    /// Files with links that could not be read or are not UTF-8.
+    /// Files with links that can't be read or written.
     pub unreadable: Vec<PathBuf>,
 }
 
@@ -348,8 +345,9 @@ impl RenamePlan {
         let mut updated = Vec::new();
         let mut failed = self.unreadable.clone();
         for e in &self.edits {
-            let unchanged = fs::read(&e.path).is_ok_and(|b| b == e.before.as_bytes());
-            if unchanged && write_atomic(&e.path, e.after.as_bytes()).is_ok() {
+            let base = Some(e.before.stamp.as_str());
+            let saved = document::save(&e.path, &e.after, e.before.encoding, base);
+            if matches!(saved, Ok(Outcome::Saved { .. })) {
                 updated.push(e.path.clone());
             } else {
                 failed.push(e.path.clone());
@@ -561,7 +559,8 @@ mod tests {
         let d = TestDir::new();
         let old = d.file("old.md", "");
         let a = d.file("a.md", "[x](old.md)");
-        d.file("bad.md", b"[x](old.md) \xff\xfe");
+        // Damaged UTF-8: writing it back would lose the damaged part.
+        d.file("bad.md", b"[x](old.md) \xc3\xa9 \xff");
         let ix = index(&d);
         let plan = ix.plan_rename(&old, &d.path().join("new.md"));
         d.file("a.md", "[x](old.md) edited meanwhile");
@@ -570,6 +569,16 @@ mod tests {
         assert_eq!(failed.len(), 2);
         assert!(failed.contains(&a));
         assert_eq!(d.read("a.md"), "[x](old.md) edited meanwhile");
+    }
+
+    #[test]
+    fn a_rename_keeps_the_encoding_of_other_files() {
+        let d = TestDir::new();
+        let old = d.file("old.md", "");
+        let a = d.file("a.md", b"caf\xe9 [x](old.md)\r\n");
+        let plan = index(&d).plan_rename(&old, &d.path().join("new.md"));
+        assert_eq!(plan.apply().1, Vec::<PathBuf>::new());
+        assert_eq!(fs::read(a).unwrap(), b"caf\xe9 [x](new.md)\r\n");
     }
 
     #[test]

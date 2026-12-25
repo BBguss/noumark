@@ -85,7 +85,7 @@ pub fn rename_document(
     let _ = history.renamed(path, &target);
     let (updated, failed) = plan.map_or_else(Default::default, |plan| {
         for e in &plan.edits {
-            let _ = history.save(&e.path, &e.after, Some(&e.before), Kind::Manual, now);
+            let _ = history.save(&e.path, &e.after, Some(&e.before.text), Kind::Manual, now);
         }
         plan.apply()
     });
