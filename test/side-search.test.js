@@ -105,6 +105,21 @@ test('only the latest search counts, and an error is shown', async () => {
   await until(() => note().includes('not valid'));
 });
 
+test('it says why the search did not see everything', async () => {
+  let answer;
+  const app = await bootApp({ files, open: A, commands: { search_folder: () => answer } });
+  const says = async (stopped, text) => {
+    answer = { matches: 0, stopped };
+    await search(app, stopped ?? 'all');
+    await until(() => note() === text, text);
+  };
+  // Typing more only helps when there are too many results.
+  await says('depthLimit', 'No matches · Some folders lie too deep and were not searched.');
+  await says('timeLimit', 'No matches · This folder is very large; not all files were searched.');
+  await says(null, 'No matches');
+  await says('fileLimit', 'No matches · This folder is very large; not all files were searched.');
+});
+
 test('without a file there is nothing to search', async () => {
   const app = await bootApp({ files });
   app.key('F', { ctrlKey: true, shiftKey: true });

@@ -112,15 +112,18 @@ const paintSoon = () => {
   soon ||= setTimeout(paintList, 80);
 };
 
+// Why there can be more than what was found. Typing more only helps with too many results.
+const MORE = { matchLimit: 'search.stopped', depthLimit: 'search.deep', fileLimit: 'search.large', timeLimit: 'search.large' };
+
 function paintNote() {
   const n = found.reduce((sum, f) => sum + f.matches.length, 0);
+  const more = MORE[total?.stopped];
   box.querySelector('.side-note').textContent =
     error ??
     (!state.root ? t('search.noFolder')
     : !searched ? t('search.hint')
     : !total && !n ? t('search.running')
-    : !n ? t('files.noMatches')
-    : t('search.count', { n: n.toLocaleString(), files: found.length }) + (total?.stopped ? ` ${t('search.stopped')}` : ''));
+    : (n ? t('search.count', { n: n.toLocaleString(), files: found.length }) : t('files.noMatches')) + (more ? ` · ${t(more)}` : ''));
 }
 
 function row(path, m) {

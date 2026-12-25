@@ -36,6 +36,8 @@ export const STRINGS = {
     'search.running': 'Searching…',
     'search.count': 'Results: {n} · Files: {files}',
     'search.stopped': 'There is more. Type more to narrow it down.',
+    'search.deep': 'Some folders lie too deep and were not searched.',
+    'search.large': 'This folder is very large; not all files were searched.',
 
     'links.to': 'Links to {name}',
     'links.toThis': 'Links to this file',
@@ -580,6 +582,8 @@ export const STRINGS = {
     'search.running': 'Mencari…',
     'search.count': 'Hasil: {n} · File: {files}',
     'search.stopped': 'Masih ada lagi. Ketik lebih banyak untuk mempersempit.',
+    'search.deep': 'Beberapa folder letaknya terlalu dalam dan tidak ikut dicari.',
+    'search.large': 'Folder ini sangat besar; tidak semua file ikut dicari.',
 
     'links.to': 'Tautan ke {name}',
     'links.toThis': 'Tautan ke file ini',
