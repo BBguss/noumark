@@ -15,6 +15,7 @@ export const STRINGS = {
     'files.filter': 'Filter files',
     'files.empty': 'No Markdown files',
     'files.noMatches': 'No matches',
+    'files.truncated': 'This folder is very large; not all files are listed.',
 
     'bar.files': 'Files (Ctrl+B)',
     'bar.back': 'Back (Alt+←)',
@@ -200,6 +201,7 @@ export const STRINGS = {
     'files.filter': 'Saring file',
     'files.empty': 'Tidak ada file Markdown',
     'files.noMatches': 'Tidak ada yang cocok',
+    'files.truncated': 'Folder ini sangat besar; tidak semua file ditampilkan.',
 
     'bar.files': 'File (Ctrl+B)',
     'bar.back': 'Kembali (Alt+←)',

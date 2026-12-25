@@ -1,3 +1,6 @@
+[workspace]
+members = ["core"]
+
 [package]
 name = "noumark"
 version = "0.1.0"
@@ -12,6 +15,7 @@ rust-version = "1.77"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+noumark-core = { path = "core" }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"

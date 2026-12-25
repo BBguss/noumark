@@ -1,29 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use serde::{Deserialize, Serialize};
+use noumark_core::paths::{self, normalize, percent_decode};
+use noumark_core::scan::{scan, Limits, Scan};
+use noumark_core::window::{parse_hex_color, WinState};
 use tauri::utils::config::{Color, WindowConfig};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
-
-const MD_EXT: [&str; 4] = ["md", "markdown", "mdown", "mkd"];
-const SKIP_DIRS: [&str; 8] = [
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "vendor",
-    "__pycache__",
-    "venv",
-    "bin",
-];
-const MAX_FILES: usize = 3000;
-const MAX_DEPTH: usize = 6;
 
 #[derive(Default)]
 struct AppState {
@@ -34,47 +23,8 @@ struct AppState {
     /// Background colour of the active theme, reported by the frontend and
     /// persisted so the next launch paints the window in the right colour.
     background: Mutex<[u8; 3]>,
-}
-
-/// Logical (DPI-independent) window geometry.
-#[derive(Serialize, Deserialize, Default)]
-struct WinState {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    maximized: bool,
-    #[serde(default)]
-    background: Option<[u8; 3]>,
-}
-
-#[derive(Serialize)]
-struct Entry {
-    path: String,
-    rel: String,
-}
-
-fn is_markdown(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXT.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
-}
-
-/// Lexically resolves `.` and `..` without touching the filesystem
-/// (canonicalize would add the `\\?\` prefix on Windows).
-fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
+    /// Number of the newest folder scan; an older one stops when it changes.
+    scan: AtomicU64,
 }
 
 fn file_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Option<String> {
@@ -86,63 +36,6 @@ fn file_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Option
             let p = normalize(&if p.is_absolute() { p } else { cwd.join(p) });
             p.is_file().then(|| p.to_string_lossy().into_owned())
         })
-}
-
-fn hex(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
-                out.push(h * 16 + l);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>) {
-    if depth > MAX_DEPTH || out.len() >= MAX_FILES {
-        return;
-    }
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        let Ok(ft) = e.file_type() else { continue };
-        if ft.is_dir() {
-            if !SKIP_DIRS.contains(&name.to_ascii_lowercase().as_str()) {
-                walk(root, &p, depth + 1, out);
-            }
-        } else if is_markdown(&p) {
-            let rel = p
-                .strip_prefix(root)
-                .unwrap_or(&p)
-                .to_string_lossy()
-                .replace('\\', "/");
-            out.push(Entry {
-                path: p.to_string_lossy().into_owned(),
-                rel,
-            });
-        }
-    }
 }
 
 /// Same location Tauri uses for `app_config_dir` on Windows, but available
@@ -233,16 +126,6 @@ fn take_pending(state: State<AppState>) -> Vec<String> {
     std::mem::take(&mut p.1)
 }
 
-/// Parses `#rrggbb`.
-fn parse_hex_color(s: &str) -> Option<[u8; 3]> {
-    let h = s.strip_prefix('#')?;
-    if h.len() != 6 || !h.is_ascii() {
-        return None;
-    }
-    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
-    Some([c(0)?, c(2)?, c(4)?])
-}
-
 #[tauri::command]
 fn set_background(state: State<AppState>, color: String) -> Result<(), String> {
     let rgb = parse_hex_color(&color).ok_or("expected a #rrggbb colour")?;
@@ -296,25 +179,21 @@ fn watch_file(app: AppHandle, state: State<AppState>, path: String) -> Result<()
     Ok(())
 }
 
-/// The nearest ancestor containing `.git` (up to 5 levels), else the file's folder.
 #[tauri::command]
 async fn workspace_root(path: String) -> String {
-    let p = Path::new(&path);
-    let dir = p.parent().unwrap_or(p);
-    dir.ancestors()
-        .take(5)
-        .find(|a| a.join(".git").exists())
-        .unwrap_or(dir)
+    paths::workspace_root(Path::new(&path))
         .to_string_lossy()
         .into_owned()
 }
 
+/// The Markdown files of a folder, or nothing if a newer scan was started.
 #[tauri::command]
-async fn list_markdown(root: String) -> Vec<Entry> {
-    let root = PathBuf::from(root);
-    let mut out = Vec::new();
-    walk(&root, &root, 0, &mut out);
-    out
+async fn list_markdown(app: AppHandle, root: String) -> Option<Scan> {
+    let state = app.state::<AppState>();
+    let id = state.scan.fetch_add(1, Ordering::Relaxed) + 1;
+    scan(Path::new(&root), &Limits::default(), || {
+        state.scan.load(Ordering::Relaxed) != id
+    })
 }
 
 #[tauri::command]

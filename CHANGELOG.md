@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The file sidebar no longer keeps scanning very large folders, and it notices files that were added, renamed or deleted (when you return to the window, or with `F5`).
 - The window can be dragged, and maximized with a double-click, by any empty part of the title bar, not only by its middle.
 
 ## [0.1.0] - 2026-10-21

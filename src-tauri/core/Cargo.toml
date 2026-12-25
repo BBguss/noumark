@@ -1,0 +1,14 @@
+[package]
+name = "noumark-core"
+version = "0.1.0"
+description = "The parts of Noumark that need no window: files, encodings, links and folders"
+license = "MIT"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

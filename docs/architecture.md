@@ -25,7 +25,7 @@ flowchart LR
 
 ## Rust core (`src-tauri/src/main.rs`)
 
-The core owns everything that touches the operating system.
+The core owns everything that touches the operating system. Logic that needs no window lives in its own crate, `src-tauri/core` (`noumark-core`), which has the Rust tests and doesn't depend on Tauri.
 
 | Concern | How it works |
 |---|---|
@@ -85,5 +85,5 @@ See [SECURITY.md](../SECURITY.md#security-model). In short, rendered HTML is san
 
 - No bundled browser engine: WebView2 is shared with the OS.
 - The Rust release profile uses LTO, `opt-level = "s"`, `panic = "abort"` and symbol stripping.
-- The first document renders before the sidebar is populated. The folder scan runs in the background (`loadTree`), and it skips `node_modules`, `target`, `dist` and similar folders. It's capped at 3,000 files and a depth of 6.
+- The first document renders before the sidebar is populated. The folder scan runs in the background (`loadTree`), and it skips `node_modules`, `target`, `dist` and similar folders. It goes through nearby folders first and stops at 3,000 files, 150,000 folder entries, a depth of 6 or 5 seconds; a newer scan cancels an older one. The list is refreshed with `F5` and when the window gets the focus back.
 - Mermaid (the largest dependency) is code-split and loaded only when needed.
