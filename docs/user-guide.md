@@ -39,7 +39,7 @@ The **Set as default** button on the start screen, and the palette command *Set 
 When a document opens, you see:
 
 - **The title bar**, with the file name and a save indicator (*Editing…*, *Saved*, *Save failed*, *Read-only*).
-- **The files sidebar** on the left (<kbd>Ctrl</kbd>+<kbd>B</kbd>). It lists every Markdown file in the document's Git repository. If the file isn't in a repository, it lists the files in the document's folder. Type in the filter box to narrow the list.
+- **The files sidebar** on the left (<kbd>Ctrl</kbd>+<kbd>B</kbd>). It lists every Markdown file in the document's Git repository. If the file isn't in a repository, it lists the files in the document's folder. Type in the filter box to narrow the list. With the keyboard, <kbd>Tab</kbd> into it and use the arrow keys and <kbd>Enter</kbd>.
 - **The outline** on the right (<kbd>Ctrl</kbd>+<kbd>\\</kbd>). It lists the document's headings and highlights the one you're reading. Click a heading to jump to it.
 - **The reading progress bar**, a thin line under the title bar.
 - **The status bar**, with the file path, word count, reading time, zoom, content width and mode.
@@ -64,7 +64,7 @@ Noumark saves automatically, and the file keeps its encoding and line endings. I
 
 If another program changes the file while you edit it, Noumark merges both sets of changes. When both changed the same lines, it asks what to do: keep yours, use the version on disk, or save yours as a copy. <kbd>Esc</kbd> postpones the decision; nothing is written until you press <kbd>Ctrl</kbd>+<kbd>S</kbd> and choose.
 
-Files with the read-only attribute, and files that are damaged or aren't text, can be read but not edited.
+Files with the read-only attribute, and files that are damaged or aren't text, can be read but not edited. Very large files (more than 4 million characters) are shown as plain text.
 
 ### Formatting toolbar
 
@@ -84,7 +84,7 @@ Every change is saved straight away. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it and 
 
 ### Block editing
 
-To edit a block's Markdown directly, click **Edit Markdown** on the toolbar. You can also double-click a code block, diagram, formula or image. Only that block turns into an editor showing its Markdown source.
+To edit a block's Markdown directly, click **Edit Markdown** on the toolbar. You can also double-click a code block, diagram, formula, image or block of HTML. Only that block turns into an editor showing its Markdown source.
 
 - <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves the block and renders it again.
 - <kbd>Esc</kbd> discards your changes to the block.
@@ -153,6 +153,11 @@ Open **Settings** with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the sliders button in the
 
 Drag the inner edge of the sidebar or outline to resize it, and double-click the edge to reset it.
 
+Two more settings are at the bottom:
+
+- **Language**: English or Bahasa Indonesia.
+- **Updates**: when *Tell me about new versions* is on, Noumark asks GitHub once a day for the number of the latest release. If there is a newer one, the status bar shows a link to it. This is off by default. Noumark sends nothing about you or your files and never installs anything by itself.
+
 All of this is covered in detail in [themes-and-layout.md](themes-and-layout.md).
 
 ## Supported Markdown
@@ -166,7 +171,7 @@ Noumark uses [markdown-it](https://github.com/markdown-it/markdown-it) (CommonMa
 - **Mermaid** diagrams in ```` ```mermaid ```` code blocks
 - **KaTeX** math: `$inline$` and `$$display$$`
 - Inline HTML such as `<kbd>`, `<details>` and `<mark>`, sanitised for safety
-- Images relative to the document, for example `![](./img/shot.png)`
+- Images relative to the document, for example `![](./img/shot.png)`, or to the repository root (`/img/shot.png`), including `<picture>` with a version for dark themes
 
 See [`examples/showcase.md`](../examples/showcase.md) for a document that uses all of these.
 
