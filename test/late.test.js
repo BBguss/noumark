@@ -339,6 +339,30 @@ test('a tab is gone when it is closed, also while the next one does not arrive',
   expect(app.state.source).toBe('other\n');
 });
 
+test('what is asked for while a closing tab is saved is shown, not the tab beside it', async () => {
+  const ways = { Explorer: explorer, 'a click on its tab': (app, path) => void app.tabs.showTab(app.tabs.tabOf(path).id) };
+  for (const [name, show] of Object.entries(ways)) {
+    // The file of C was not read yet.
+    const docs = [A, B, C].map((path) => ({ path, title: '', untitled: null, draft: null, view: {} }));
+    const app = await boot({ files: files3, open: undefined, prefs: { session: { v: 1, active: 1, docs } } });
+    await until(() => app.state.path === B);
+    await tabTo(app, A);
+    app.key('e', { ctrlKey: true });
+    app.type(app.$('#source'), 'two\n');
+    const written = app.later('save_document', A);
+    const closing = app.tabs.closeTab();
+    await app.asked(written);
+    show(app, C);
+    await tick(30);
+    written.give();
+    expect(await closing, name).toBe(true);
+    await tick(30);
+    expect(app.state, name).toMatchObject({ path: C, source: 'third\n' });
+    expect(app.tabs.allTabs().map((d) => d.path).sort(), name).toEqual([B, C]);
+    expect(app.onDisk(A), name).toBe('two\n');
+  }
+});
+
 test('closing one tab and the others at the same moment comes to an end', async () => {
   const app = await bootTwo();
   const { id } = app.tabs.tabOf(A);

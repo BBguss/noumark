@@ -161,17 +161,22 @@ async function load({ path, untitled, draft, view }) {
   return Object.assign(doc, { lastWritten: '', eols: kept.eol || '\n', stamp: path ? '' : null, paused: !!path });
 }
 
+let going = null; // { id, turn, outside } of the last tab that was asked for
+/** That tab, while it is on its way to the screen. */
+const onItsWay = () => going && going.id !== docs.active && isTurn(going.turn) && D.docById(docs, going.id);
+
 /**
  * Returns 'opened', 'failed' or 'superseded'. With `replace` the tab takes the
- * place of a start screen.
+ * place of a start screen; `outside` is for a file from another program.
  */
-export async function showTab(id, { hash, place, replace = false } = {}) {
+export async function showTab(id, { hash, place, replace = false, outside = false } = {}) {
   if (id === docs.active) {
     if (hash) scrollToId(hash);
     if (place) showPlace(place);
     return 'opened';
   }
   const mine = nextTurn();
+  going = { id, turn: mine, outside };
   const waited = buffers.has(id);
   // Null once something else was asked for, or the tab was closed.
   const tabNow = () => (isTurn(mine) ? D.docById(docs, id) : null);
@@ -259,12 +264,14 @@ export async function closeTab(id = docs.active) {
     } else if (needsSaving() || isDirty()) {
       if (!(await settle())) return false;
     } else {
-      const next = D.close(docs, id).active;
+      // What was asked for during the save comes next, not the tab used before.
+      const asked = onItsWay();
+      const next = asked ? asked.id : D.close(docs, id).active;
       if (next === null) {
         showStart();
         continue;
       }
-      const showing = showTab(next, { replace: true });
+      const showing = showTab(next, { replace: true, outside: !!asked && going.outside });
       const mine = turn;
       // Its file can take long, and the closed tab should not stay for that.
       // Until then the start screen is shown.
@@ -330,14 +337,8 @@ function addQuietly(list, at = 0) {
   return fresh;
 }
 
-let arriving = null; // { id, turn } of the last tab that arrive() went to
-
 /** Goes to the tab of a file from outside. The next file may overtake it. */
-function arrive(id) {
-  const shown = showTab(id, { replace: true });
-  arriving = { id, turn };
-  return shown;
-}
+const arrive = (id) => showTab(id, { replace: true, outside: true });
 
 /**
  * Gives every file a tab of its own at once, and shows the last one. No file
@@ -355,10 +356,10 @@ export async function openTabs(paths) {
     late = save.last !== paths || !isTurn(asked);
   }
   // Files from Explorer come one by one, and this may overtake the one before.
-  const onItsWay = arriving && arriving.id !== docs.active && isTurn(arriving.turn) && D.docById(docs, arriving.id);
-  addQuietly(paths.map(fileTab), docs.docs.indexOf(onItsWay || activeTab()) + 1);
+  const before = going?.outside && onItsWay();
+  addQuietly(paths.map(fileTab), docs.docs.indexOf(before || activeTab()) + 1);
   // The last one gets into the recent files when it is shown.
-  for (const path of [onItsWay?.path, ...(late ? paths : paths.slice(0, -1))]) if (path) touchRecent(path);
+  for (const path of [before?.path, ...(late ? paths : paths.slice(0, -1))]) if (path) touchRecent(path);
   set(docs);
   if (late) return 'superseded';
   const { id } = tabOf(paths.at(-1));
