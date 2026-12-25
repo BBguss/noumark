@@ -25,6 +25,7 @@ import { t } from './strings.js';
 import { fitTabs } from './tabbar.js';
 import { closeTab, newFile, reopenTab, settleAll, start, stepTab } from './tabs.js';
 import { initNaming, refreshTree, renderTree, toggleAll, toggleDir, treeKey } from './tree.js';
+import { RELEASE_PAGE, checkForUpdate } from './updates.js';
 import { showWelcome } from './welcome.js';
 import './style.css';
 
@@ -148,6 +149,7 @@ $('#btn-forward').addEventListener('click', goForward);
 $('#btn-theme').addEventListener('click', cycleTheme);
 $('#btn-settings').addEventListener('click', toggleSettings);
 $('#st-width').addEventListener('click', cycleWidth);
+$('#st-update').addEventListener('click', () => invoke('open_external', { target: RELEASE_PAGE }));
 $('#btn-palette').addEventListener('click', () => openPalette());
 $('#btn-mode').addEventListener('click', () => setMode(state.mode === 'edit' ? 'read' : 'edit'));
 
@@ -343,6 +345,7 @@ async function init() {
     console.error(e);
     if (!isOpen()) showWelcome();
   }
+  checkForUpdate();
 }
 
 init();

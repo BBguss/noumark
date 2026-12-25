@@ -36,6 +36,7 @@ export const DEFAULTS = {
   sideW: 264,
   tocW: 232,
   zoom: 100,
+  updates: false,
 };
 export const prefs = Object.fromEntries(Object.entries(DEFAULTS).map(([k, d]) => [k, store.get(k, d)]));
 export const savePref = (k, v) => {

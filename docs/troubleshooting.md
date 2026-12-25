@@ -29,7 +29,7 @@ Noumark shows Mermaid's own error message in place of the diagram. Check the syn
 
 ### My edit was replaced by the version on disk
 
-Noumark never reloads while a block edit or save is pending. If another program writes the file *after* your edit was saved, the newer file on disk wins and the changed blocks are highlighted. Use your version control (for example `git diff`) to compare.
+Noumark merges changes that another program makes while you edit, and asks when both changed the same lines. If another program writes the file *after* your edit was saved, the newer file on disk wins and the changed blocks are highlighted. Use your version control (for example `git diff`) to compare.
 
 ### The sidebar doesn't list all files
 

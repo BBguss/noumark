@@ -625,6 +625,7 @@ kbd {
 #st-path { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; }
 #statusbar .spacer { flex: 1; }
 #st-mode { color: var(--accent-text); font-weight: 600; }
+#st-update { border: 0; padding: 0; background: none; font-size: inherit; color: var(--accent-text); text-decoration: underline; cursor: pointer; }
 #st-width {
   display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; margin: 0 -7px;
   border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: inherit; cursor: pointer;

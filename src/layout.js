@@ -17,6 +17,7 @@ import { t, applyStrings } from './strings.js';
 import { WIDTHS, WIDTH_MIN, WIDTH_MAX, applyPalette, accentColor } from './theme.js';
 import { paintTabs } from './tabbar.js';
 import { renderTree } from './tree.js';
+import { checkForUpdate } from './updates.js';
 import { showWelcome } from './welcome.js';
 
 let tools = null;
@@ -143,6 +144,7 @@ function applyLanguage() {
   else showWelcome();
   paintTabs();
   showSaveState();
+  checkForUpdate();
 }
 
 /** The texts of the fixed page shell. */

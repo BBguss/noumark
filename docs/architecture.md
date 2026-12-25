@@ -62,7 +62,7 @@ Plain ES modules bundled by Vite, with no UI framework, to keep startup fast and
 `render(source)` returns `{ html, toc, words }`:
 
 1. **markdown-it** parses the source with footnotes, KaTeX math (`markdown-it-texmath`) and highlight.js.
-2. A custom core rule adds `data-src="start:end"` (source line range) to every top-level block. This mapping powers block editing and change highlighting. It also gives headings stable ids for the outline, and turns `[ ]` / `[x]` into checkboxes that carry their source line.
+2. A custom core rule adds `data-src="start:end"` (source line range) to every top-level block, also inside an HTML wrapper such as `<div align="center">`, and to complete blocks of HTML. Formulas and footnote marks carry their source in `data-raw`, so `srcmap.js` can map the text around them. This mapping powers block editing and change highlighting. It also gives headings stable ids for the outline, and turns `[ ]` / `[x]` into checkboxes that carry their source line.
 3. Front matter is rendered as a metadata card. Its lines are blanked rather than removed, so line numbers stay aligned with the file.
 4. The HTML is sanitised with **DOMPurify** before it reaches the DOM. Hooks rewrite local image addresses, drop inline styles, and remove `data-*` attributes that the pipeline didn't write itself, so HTML in a document can't pose as an editable block. Ids and anchor names get the prefix `user-content-`, so a heading can't take the id of a part of the app.
 
@@ -83,6 +83,7 @@ Mermaid is imported lazily, only when a document contains a diagram.
 | `editing.js`, `format.js`, `srcmap.js` | Block editor, tasks, undo; the formatting toolbar; mapping rendered text back to source |
 | `layout.js`, `settings.js` | Modes, theme, zoom and widths; the settings panel |
 | `tree.js`, `palette.js`, `find.js`, `navigation.js`, `welcome.js` | Sidebar, command palette, find, history and links, start screen |
+| `updates.js` | The opt-in check for a newer release |
 | `dom.js`, `paths.js` | Shared element handles and small helpers |
 | `strings.js` | All interface text, in English and Indonesian; `t('key')` in code, `data-i18n*` attributes in markup |
 | `core/` | Logic without a screen, see below |
@@ -107,7 +108,7 @@ Mermaid is imported lazily, only when a document contains a diagram.
 
 ### `theme.js` and `style.css`: theming
 
-A theme preset defines eight base colours. `applyPalette()` writes them as CSS custom properties on `:root`. Every other colour (borders, hovers, panels, accent tints, glows) is derived in `style.css` with `color-mix()`, so presets and custom accent colours always produce a coherent palette. The window background colour is also sent to Rust (`set_background`), so the next launch paints the native window in the theme colour before the page loads.
+A theme preset defines eight base colours. `applyPalette()` writes them as CSS custom properties on `:root`. Every other colour (borders, hovers, panels, accent tints, glows) is derived in `style.css` with `color-mix()`, so presets and custom accent colours always produce a coherent palette. Two are computed in `theme.js`, because they depend on contrast: `--accent-text` for text and `--accent-fill` behind white text. The window background colour is also sent to Rust (`set_background`), so the next launch paints the native window in the theme colour before the page loads.
 
 ## Security boundaries
 

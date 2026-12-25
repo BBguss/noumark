@@ -42,7 +42,7 @@ Opening a full IDE for that is slow and heavy. Noumark is built for exactly this
 |---|---|
 | **Formatting toolbar** | Select text while reading to apply bold, italic, strikethrough, code, links, images, headings, quotes, lists and table rows/columns. The Markdown is rewritten for you. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes. |
 | **Block editing** | Open any block's Markdown inline from the toolbar. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels. |
-| **Split editor** | <kbd>Ctrl</kbd>+<kbd>E</kbd> opens a source editor next to a live preview, with autosave. Line endings (CRLF/LF) are preserved. |
+| **Split editor** | <kbd>Ctrl</kbd>+<kbd>E</kbd> opens a source editor next to a live preview, with autosave. |
 | **Interactive tasks** | Click a `- [ ]` checkbox and the change is written back to the file. |
 | **Live reload** | External changes are picked up immediately, including atomic "save via rename" writes. |
 | **Browser-style navigation** | Relative links to other `.md` files open in place. Use Back/Forward with <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or the mouse side buttons. |
@@ -53,6 +53,9 @@ Opening a full IDE for that is slow and heavy. Noumark is built for exactly this
 | **Rich Markdown** | GFM tables, task lists, footnotes, front matter, syntax highlighting, Mermaid diagrams and KaTeX math. |
 | **Focus mode** | <kbd>Ctrl</kbd>+<kbd>.</kbd> dims everything except the block you're reading. |
 | **Find** | <kbd>Ctrl</kbd>+<kbd>F</kbd> highlights every match without changing the document. |
+| **Safe with your files** | Encoding and line endings are kept, changes by other programs are merged, and links never run programs or scripts. |
+| **English and Indonesian** | The language is a setting. |
+| **Keyboard access** | The file list, palette, settings and find can be used without a mouse and are labelled for screen readers. |
 
 <div align="center">
 <img src="docs/assets/screenshot-light.png" alt="Noumark in the Paper light theme with a wide table" width="49%">

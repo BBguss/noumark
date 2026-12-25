@@ -135,6 +135,10 @@ export const STRINGS = {
     'status.minutes': '{n} min read',
     'status.width': 'Content width — click to cycle (Ctrl+[ / Ctrl+])',
 
+    'update.available': 'Noumark {version} is available',
+    'update.none': 'Noumark is up to date',
+    'update.failed': 'Could not check for a new version',
+
     'save.editing': 'Editing…',
     'save.saved': 'Saved',
     'save.paused': 'Not saved — Ctrl+S to decide',
@@ -290,6 +294,9 @@ export const STRINGS = {
     'settings.outline': 'Outline',
     'settings.resizeHint': 'Drag the edge of the sidebar or the outline to resize it; double-click the edge to reset.',
     'settings.language': 'Language',
+    'settings.updates': 'Updates',
+    'settings.updatesCheck': 'Tell me about new versions',
+    'settings.updatesHint': 'Asks GitHub once a day for the number of the latest release. Nothing about you or your files is sent, and nothing is installed.',
     'settings.reset': 'Reset to defaults',
     'settings.resetDone': 'Settings reset to defaults',
 
@@ -522,6 +529,10 @@ export const STRINGS = {
     'status.minutes': '{n} mnt baca',
     'status.width': 'Lebar isi — klik untuk mengganti (Ctrl+[ / Ctrl+])',
 
+    'update.available': 'Noumark {version} sudah tersedia',
+    'update.none': 'Noumark sudah versi terbaru',
+    'update.failed': 'Tidak dapat memeriksa versi baru',
+
     'save.editing': 'Mengedit…',
     'save.saved': 'Tersimpan',
     'save.paused': 'Belum tersimpan — Ctrl+S untuk memilih',
@@ -677,6 +688,9 @@ export const STRINGS = {
     'settings.outline': 'Kerangka',
     'settings.resizeHint': 'Seret tepi daftar file atau kerangka untuk mengubah lebarnya; klik dua kali tepinya untuk mengembalikan.',
     'settings.language': 'Bahasa',
+    'settings.updates': 'Pembaruan',
+    'settings.updatesCheck': 'Beri tahu saya tentang versi baru',
+    'settings.updatesHint': 'Menanyakan nomor rilis terbaru ke GitHub sekali sehari. Tidak ada data tentang Anda atau file Anda yang dikirim, dan tidak ada yang dipasang.',
     'settings.reset': 'Kembalikan ke bawaan',
     'settings.resetDone': 'Pengaturan dikembalikan ke bawaan',
 

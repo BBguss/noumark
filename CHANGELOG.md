@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Type / in the source editor to insert headings, lists, notes, tables, diagrams and more, and [[ to link to another page.
 - Paste an address over selected text to make a link, copied cells to make a table, and formatted text to get Markdown. Ctrl+Shift+V pastes only the text.
 - Paste or drop pictures into the source editor: they are stored in "assets" next to the document and linked.
+- **Settings → Updates** can tell you about new versions. It is off by default, asks GitHub once a day for the number of the latest release, and only shows a link.
 
 ### Changed
 
@@ -48,7 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Headings with names such as "Settings", "TOC" or "Toast" no longer break the panels of the app.
 - Links to headings work the way they do on GitHub, also for headings with `_`, `&` or emoji, and a link to a heading that doesn't exist says so.
 - Links and images that start with `/` are looked up from the repository root, and `<picture>`/`srcset` images are shown, following the light or dark theme.
-- The app can be used with the keyboard and a screen reader: the file list, the command palette, settings and find have names, roles and arrow keys, the focus is visible and returns to where it was, and closed panels are skipped. Grey and accent-coloured text is darker (lighter in dark themes) so that it is easier to read. The Windows setting for less motion is followed.
+- Better access with the keyboard and a screen reader: the file list, the command palette, settings and find have names, roles and arrow keys, the focus is visible and returns to where it was, and closed panels are skipped. Grey and accent-coloured text is darker (lighter in dark themes) so that it is easier to read. The Windows setting for less motion is followed.
 - The formatting toolbar and double-click editing also work inside HTML such as `<div align="center">` or `<details>`, in text with formulas, footnotes or comments, and on blocks of HTML. Editing a list no longer swallows the blank lines after it.
 - Typing with the preview open redraws only the parts that changed, so diagrams and images no longer flicker, and a slow preview no longer slows down typing. Files that are too large to format are shown as plain text.
 - File names in a text, such as `README.md` or `setup.py`, are no longer turned into links to web sites. `https://…`, `www.…` and mail addresses still are.
