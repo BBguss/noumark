@@ -108,7 +108,7 @@ test('says that a file is too large for versions', async () => {
   const app = await boot({ text: `${'x'.repeat(1023)}\n`.repeat(5 * 1024 + 1) });
   await open(app);
   expect(app.$('.hist-empty').textContent).toContain('No versions are kept of files over 5 MB.');
-}, 20000);
+});
 
 test('a read-only file can be compared but not changed', async () => {
   const app = await boot({ files: { [FILE]: { text: 'New\n', readOnly: 'attribute' } }, versions: [[5 * MIN, 'Old\n']] });

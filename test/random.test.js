@@ -182,4 +182,4 @@ async function run(seed) {
 test.each(seeds)('nothing gets lost or mixed up, seed %i', async (seed) => {
   const { problems, steps } = await run(seed);
   expect(problems, steps.join('\n')).toEqual([]);
-}, 60000);
+});

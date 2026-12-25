@@ -8,15 +8,17 @@ import { vi } from 'vitest';
 const html = fs.readFileSync(path.join(import.meta.dirname, '../../index.html'), 'utf8');
 
 const { setTimeout } = globalThis;
+const now = performance.now.bind(performance); // the real time, also while a test simulates it
 export const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
-/** Waits until `check` returns something truthy. */
+/** Waits until `check` returns something truthy, at most 30 seconds. */
 export async function until(check, what = String(check)) {
-  for (let i = 0; i < 200; i++) {
+  const end = now() + 30_000;
+  do {
     const v = await check();
     if (v) return v;
     await tick(10);
-  }
+  } while (now() < end);
   throw new Error(`timed out waiting for: ${what}`);
 }
 

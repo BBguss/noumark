@@ -113,7 +113,7 @@ test('what comes right after a table is not a part of it', async () => {
     press(app, 'delete');
     expect(app.state.source, after).toBe(after);
   }
-}, 20000);
+});
 
 test('a row without a line between its cells is one', async () => {
   const app = await boot('a | b\n--|--\nz | 1\nlast\nb | 2');
