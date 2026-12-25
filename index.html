@@ -7,29 +7,32 @@
   </head>
   <body>
     <div id="app">
-      <header id="titlebar" data-tauri-drag-region>
+      <header id="titlebar" class="one" data-tauri-drag-region="deep">
         <div class="tb-group">
-          <div class="brand" data-tauri-drag-region><span class="brand-mark"></span></div>
-          <button class="icon-btn" id="btn-sidebar" data-icon="sidebar" title="Files (Ctrl+B)"></button>
-          <button class="icon-btn" id="btn-back" data-icon="back" title="Back (Alt+←)" disabled></button>
-          <button class="icon-btn" id="btn-forward" data-icon="forward" title="Forward (Alt+→)" disabled></button>
+          <button class="brand" id="btn-file" data-i18n-title="bar.file" data-i18n-label="bar.file" title="File menu" aria-haspopup="menu" aria-expanded="false"><span class="brand-mark"></span><span data-icon="down" data-size="11"></span></button>
+          <button class="icon-btn" id="btn-sidebar" data-icon="sidebar" data-i18n-title="bar.files" title="Files (Ctrl+B)"></button>
+          <button class="icon-btn" id="btn-back" data-icon="back" data-i18n-title="bar.back" title="Back (Alt+←)" disabled></button>
+          <button class="icon-btn" id="btn-forward" data-icon="forward" data-i18n-title="bar.forward" title="Forward (Alt+→)" disabled></button>
         </div>
-        <div class="tb-title" data-tauri-drag-region>
-          <span id="doc-title" data-tauri-drag-region>Noumark</span>
-          <span id="save-state" data-tauri-drag-region></span>
+        <div id="tabs">
+          <span id="doc-title">Noumark</span>
+          <div class="tabs-scroll" role="tablist" data-i18n-label="tab.list" aria-label="Open files"></div>
+          <button class="icon-btn sm" id="btn-new-tab" data-icon="plus" data-size="16" data-i18n-title="tab.new" data-i18n-label="tab.new" title="New tab"></button>
+          <button class="icon-btn sm" id="btn-all-tabs" data-icon="down" data-size="15" data-i18n-title="tab.all" data-i18n-label="tab.all" title="All open tabs" aria-haspopup="menu" aria-expanded="false"></button>
+          <div class="drag-gap"></div>
         </div>
         <div class="tb-group">
-          <button class="search-pill" id="btn-palette" title="Command palette (Ctrl+K)">
-            <span data-icon="search" data-size="15"></span><span class="pill-text">Search</span><kbd>Ctrl K</kbd>
+          <button class="search-pill" id="btn-palette" data-i18n-title="bar.palette" title="Command palette (Ctrl+K)">
+            <span data-icon="search" data-size="15"></span><span class="pill-text" data-i18n="bar.search">Search</span><kbd>Ctrl K</kbd>
           </button>
           <button class="icon-btn" id="btn-mode" data-icon="edit" title="Edit source (Ctrl+E)"></button>
-          <button class="icon-btn" id="btn-outline" data-icon="outline" title="Outline (Ctrl+\)"></button>
+          <button class="icon-btn" id="btn-outline" data-icon="outline" data-i18n-title="bar.outline" title="Outline (Ctrl+\)"></button>
           <button class="icon-btn" id="btn-theme" title="Theme (Ctrl+T)"></button>
-          <button class="icon-btn" id="btn-settings" data-icon="settings" title="Settings (Ctrl+,)"></button>
+          <button class="icon-btn" id="btn-settings" data-icon="settings" data-i18n-title="bar.settings" title="Settings (Ctrl+,)"></button>
           <div class="win-controls">
-            <button id="win-min" title="Minimize">&#xE921;</button>
-            <button id="win-max" title="Maximize">&#xE922;</button>
-            <button id="win-close" title="Close">&#xE8BB;</button>
+            <button id="win-min" data-i18n-title="bar.minimize" data-i18n-label="bar.minimize" title="Minimize">&#xE921;</button>
+            <button id="win-max" data-i18n-title="bar.maximize" data-i18n-label="bar.maximize" title="Maximize">&#xE922;</button>
+            <button id="win-close" data-i18n-title="bar.close" data-i18n-label="bar.close" title="Close">&#xE8BB;</button>
           </div>
         </div>
       </header>
@@ -41,68 +44,105 @@
             <span data-icon="folder" data-size="15"></span>
             <span id="root-name">No folder</span>
           </div>
-          <div class="side-filter">
-            <input id="side-filter" placeholder="Filter files" spellcheck="false" />
+          <div class="seg" id="side-seg" role="group" data-i18n-label="side.title" aria-label="Sidebar">
+            <button class="on" data-side="files" data-i18n="files.title" aria-pressed="true">Files</button>
+            <button data-side="search" data-i18n="side.search" data-i18n-title="side.searchKey" title="Search in this folder (Ctrl+Shift+F)" aria-pressed="false">Search</button>
+            <button data-side="links" data-i18n="side.links" aria-pressed="false">Links</button>
           </div>
-          <nav id="tree"></nav>
-          <div class="resizer" id="rz-side" title="Drag to resize · double-click to reset"></div>
+          <section id="side-files" class="side-panel">
+            <div class="side-filter">
+              <input id="side-filter" data-i18n-placeholder="files.filter" data-i18n-label="files.filter" placeholder="Filter files" spellcheck="false" />
+            </div>
+            <div class="side-list">
+              <div class="side-row">
+                <button class="side-group" id="recent-head" aria-controls="recents" aria-expanded="true"><span data-icon="chevron" data-size="12"></span><span data-i18n="recent.title">Recent</span></button>
+                <span id="recent-clear"></span>
+              </div>
+              <div id="recents"></div>
+              <button class="side-group" id="all-files" aria-controls="tree" aria-expanded="true"><span data-icon="chevron" data-size="12"></span><span data-i18n="files.all">All files</span></button>
+              <div id="tree" role="tree" data-i18n-label="files.title"></div>
+            </div>
+          </section>
+          <section id="side-search" class="side-panel" hidden></section>
+          <section id="side-links" class="side-panel" hidden></section>
+          <div class="resizer" id="rz-side" role="separator" aria-orientation="vertical" aria-controls="sidebar" tabindex="0" data-i18n-label="bar.sidebarWidth" data-i18n-title="bar.resizer" title="Drag or use the arrow keys to resize · double-click or press Enter to reset"></div>
         </aside>
 
         <main id="main">
           <div id="editor-pane">
-            <textarea id="source" spellcheck="false" placeholder="Start writing…"></textarea>
+            <textarea id="source" spellcheck="true" data-i18n-label="editor.source" data-i18n-placeholder="editor.placeholder" placeholder="Start writing, or press / to insert something"></textarea>
           </div>
-          <div id="scroller">
+          <div id="scroller" tabindex="-1">
             <article id="doc" class="markdown"></article>
           </div>
         </main>
 
         <aside id="outline">
-          <div class="resizer" id="rz-toc" title="Drag to resize · double-click to reset"></div>
-          <div class="outline-head">On this page</div>
-          <nav id="toc"></nav>
+          <div class="resizer" id="rz-toc" role="separator" aria-orientation="vertical" aria-controls="outline" tabindex="0" data-i18n-label="bar.outlineWidth" data-i18n-title="bar.resizer" title="Drag or use the arrow keys to resize · double-click or press Enter to reset"></div>
+          <div class="outline-head" data-i18n="outline.title">On this page</div>
+          <nav id="toc" data-i18n-label="outline.title"></nav>
         </aside>
       </div>
 
       <footer id="statusbar">
         <span id="st-path"></span>
+        <span id="save-state"></span>
         <span class="spacer"></span>
+        <button id="st-update" hidden></button>
         <span id="st-words"></span>
         <span id="st-time"></span>
         <span id="st-zoom"></span>
-        <button id="st-width" title="Content width — click to cycle (Ctrl+[ / Ctrl+])"></button>
+        <button id="st-width" data-i18n-title="status.width" title="Content width — click to cycle (Ctrl+[ / Ctrl+])"></button>
         <span id="st-mode">Reading</span>
       </footer>
     </div>
 
     <div id="palette" hidden>
-      <div class="palette-card">
+      <div class="palette-card" role="dialog" aria-modal="true" data-i18n-label="palette.title">
         <div class="palette-input">
           <span data-icon="search" data-size="17"></span>
-          <input id="palette-input" spellcheck="false" placeholder="Search files · # headings · > commands" />
+          <input id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" spellcheck="false" data-i18n-placeholder="palette.placeholder" placeholder="Search files · # headings · > commands" />
         </div>
-        <div id="palette-list"></div>
+        <div id="palette-list" role="listbox" data-i18n-label="palette.title"></div>
         <div class="palette-foot">
-          <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>Enter</kbd> open</span><span><kbd>#</kbd> headings</span><span><kbd>&gt;</kbd> commands</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> <span data-i18n="palette.navigate">navigate</span></span><span><kbd>Enter</kbd> <span data-i18n="palette.open">open</span></span><span><kbd>#</kbd> <span data-i18n="palette.headings">headings</span></span><span><kbd>&gt;</kbd> <span data-i18n="palette.commands">commands</span></span>
         </div>
       </div>
     </div>
 
     <div id="findbar" hidden>
-      <span data-icon="search" data-size="15"></span>
-      <input id="find-input" spellcheck="false" placeholder="Find in document" />
-      <span id="find-count"></span>
-      <button class="icon-btn sm" id="find-prev" data-icon="up" data-size="15" title="Previous (Shift+Enter)"></button>
-      <button class="icon-btn sm" id="find-next" data-icon="down" data-size="15" title="Next (Enter)"></button>
-      <button class="icon-btn sm" id="find-close" data-icon="x" data-size="15" title="Close (Esc)"></button>
+      <div class="find-row">
+        <span data-icon="search" data-size="15"></span>
+        <input id="find-input" spellcheck="false" data-i18n-placeholder="find.placeholder" placeholder="Find in document" />
+        <span id="find-count" role="status"></span>
+        <button class="case-btn" id="find-case" data-i18n-title="search.case" title="Match case" aria-pressed="false">Aa</button>
+        <button class="icon-btn sm" id="find-prev" data-icon="up" data-size="15" data-i18n-title="find.previous" title="Previous (Shift+Enter)"></button>
+        <button class="icon-btn sm" id="find-next" data-icon="down" data-size="15" data-i18n-title="find.next" title="Next (Enter)"></button>
+        <button class="icon-btn sm" id="find-toggle" data-icon="replace" data-size="15" data-i18n-title="find.replaceKey" title="Replace (Ctrl+H)" aria-pressed="false" aria-controls="replace-row"></button>
+        <button class="icon-btn sm" id="find-close" data-icon="x" data-size="15" data-i18n-title="find.close" title="Close (Esc)"></button>
+      </div>
+      <div class="find-row two" id="replace-row" hidden>
+        <span data-icon="replace" data-size="15"></span>
+        <input id="replace-input" spellcheck="false" data-i18n-placeholder="find.with" data-i18n-label="find.with" placeholder="Replace with" />
+        <button class="text-btn" id="replace-one" data-i18n="find.replace">Replace</button>
+        <button class="text-btn" id="replace-all" data-i18n="find.replaceAll">Replace all</button>
+      </div>
     </div>
 
     <div id="settings" hidden>
-      <div class="settings-card" role="dialog" aria-label="Settings"></div>
+      <div class="settings-card" role="dialog" data-i18n-label="settings.title" aria-label="Settings"></div>
     </div>
 
-    <div id="drop-overlay"><div>Drop to open</div></div>
-    <div id="toast"></div>
+    <div id="ask" hidden>
+      <div class="ask-card" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text" tabindex="-1">
+        <h2 id="ask-title"></h2>
+        <p id="ask-text"></p>
+        <div class="ask-actions"></div>
+      </div>
+    </div>
+
+    <div id="drop-overlay"><div data-i18n="open.drop">Drop to open</div></div>
+    <div id="toast" role="status"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 # Themes & layout
 
-Everything here is set in **Settings** (<kbd>Ctrl</kbd>+<kbd>,</kbd>). Changes apply immediately and are remembered.
+Everything here is set in **Settings** (<kbd>Ctrl</kbd>+<kbd>,</kbd>), on the page **Look**. Changes apply immediately and are remembered.
 Most options are also available as palette commands: press <kbd>Ctrl</kbd>+<kbd>K</kbd> and type `>theme`, `>accent`, `>width` or `>font`.
 
 ![Settings panel](assets/screenshot-settings.png)
@@ -70,14 +70,14 @@ With **Let wide tables, code & diagrams use the free space** turned on (the defa
 
 ## Panels
 
-- Drag the **inner edge** of the files sidebar (180–520 px) or the outline (160–440 px) to resize it.
+- Drag the **inner edge** of the files sidebar (180–520 px) or the outline (160–440 px) to resize it, or go to the edge with <kbd>Tab</kbd> and use the arrow keys.
 - **Double-click** the edge to restore the default width.
 - <kbd>Ctrl</kbd>+<kbd>B</kbd> and <kbd>Ctrl</kbd>+<kbd>\\</kbd> show or hide them.
 - The outline hides itself automatically when the window is narrower than 1100 px, and the sidebar when it's narrower than 760 px.
 
 ## Reset
 
-**Reset to defaults** at the bottom of the settings panel restores every appearance and layout option. Your zoom level and recent files are kept.
+**Reset to defaults** at the bottom of the settings panel restores every option of the page it is on. Your zoom level, language, update setting and recent files are kept.
 
 ---
 
@@ -96,7 +96,7 @@ export const DARK = {
     text: '#e4ede7',     // headings and strong text
     text2: '#c3cfc7',    // body text
     muted: '#8a998f',    // secondary UI text
-    faint: '#56645b',    // placeholders, list markers
+    faint: '#7e8c83',    // hints, placeholders, list markers
     code: '#131a16',     // code block background
   },
 };
@@ -106,7 +106,7 @@ Add the preset to `LIGHT` or `DARK`, and it shows up in the settings panel and t
 
 Checklist for a good theme:
 
-- Body text (`text2` on `bg`) should reach a contrast ratio of at least **7:1**, and `muted` at least **4.5:1**.
-- Check that every accent stays readable on it, in both the settings panel and a document with links and checkboxes.
+- Body text (`text2` on `bg`) should reach a contrast ratio of at least **7:1**, and `muted` and `faint` at least **4.5:1** on `bg`, `surface` and `code` (`npm test` checks the latter).
+- Links use the accent colour, darkened or lightened as far as needed to stay readable. Check how that looks on your theme, in both the settings panel and a document with links and checkboxes.
 - Look at [`examples/showcase.md`](../examples/showcase.md), which covers code, tables, quotes, Mermaid and math.
 - Include a screenshot in your pull request.

@@ -1,0 +1,31 @@
+/* ───────────── export ───────────── */
+.modal-card.export { width: min(760px, 100%); }
+.exp { display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 0; overflow-y: auto; }
+.exp .set-body { overflow: visible; padding: 2px 20px 14px; }
+.exp .seg button { flex: 1; padding: 0 6px; white-space: nowrap; }
+.exp-view { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 350px; margin: 0; padding: 18px; background: var(--surface-2); border-left: 1px solid var(--border); }
+.exp-view figcaption { font-size: 11.5px; color: var(--muted); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.checks { margin-top: 10px; }
+@media (max-width: 720px) { .exp { grid-template-columns: 1fr; } .exp-view { display: none; } .pair { grid-template-columns: 1fr; } }
+
+.sheet { position: relative; flex: none; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--border-strong), 0 8px 24px -14px rgba(0, 0, 0, 0.4); }
+/* The colours of print.css, and what style.css mixes from them. */
+.sheet.paper {
+  --bg: #fff; --surface: #fff; --surface-2: #f3f4f6; --text: #111; --text-2: #222; --muted: #555; --faint: #777; --code-bg: #f6f7f9;
+  --panel: color-mix(in srgb, var(--surface) 55%, transparent);
+  --hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --border: color-mix(in srgb, var(--text) 8%, transparent);
+  --border-strong: color-mix(in srgb, var(--text) 15%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+  color-scheme: light;
+}
+.sheet-clip { position: absolute; overflow: hidden; }
+#app ~ .modal .sheet .markdown { --zoom: 1; max-width: none; margin: 0; padding: 0; transform-origin: 0 0; animation: none; }
+#app ~ .modal .sheet.paper .markdown { font-size: calc(var(--fs) * 0.92); }
+.sheet.paper .markdown a { color: inherit; }
+.sheet-no { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font-size: 6px; color: var(--muted); }
+.sheet .contents { margin: 0 0 2em; padding-bottom: 1.2em; border-bottom: 1px solid var(--border); }
+.sheet .contents p { margin: 0 0 0.4em; font-weight: 600; color: var(--text); }
+.sheet .contents ul { margin: 0; padding: 0; list-style: none; }
+.sheet .contents li { margin: 0.2em 0; padding-left: calc(var(--depth) * 1.4em); }

@@ -2,10 +2,14 @@
 // document and the toolbar edits the underlying Markdown directly, so you
 // never have to drop into the raw source for everyday formatting.
 
+import { focusDocument, scroller, selectRange } from './dom.js';
 import { icon } from './icons.js';
-import { align, sliceOf, textOffset, lineRange, rangeFromSource } from './srcmap.js';
+import { closeMenu, openMenu } from './menu.js';
+import { align, atomsOf, sliceOf, textOffset, lineRange, rangeFromSource } from './srcmap.js';
+import { t, applyStrings } from './strings.js';
 
-const NO_EDIT = '.code-block, .mermaid, .katex, .frontmatter, .block-editor, .footnotes, pre';
+// Markers inside a wiki link would become part of the page's name.
+const NO_EDIT = '.code-block, .mermaid, .frontmatter, .block-editor, .footnotes, .math-block, .wikilink, pre';
 const INLINE_HOST = 'p, h1, h2, h3, h4, h5, h6, td, th, li, dt, dd';
 const INLINE_EL = 'strong, b, em, i, s, del, code, a';
 const LINK_TAIL = /^\]\((<[^>]*>|[^)\s]*)(\s+(?:"[^"]*"|'[^']*'))?\)/;
@@ -17,24 +21,11 @@ const FORMATS = {
   code: { sel: 'code', marks: ['`'], strip: /`/g },
 };
 
-const BUTTONS = [
-  ['bold', 'Bold (Ctrl+B)'],
-  ['italic', 'Italic (Ctrl+I)'],
-  ['strike', 'Strikethrough'],
-  ['code', 'Inline code'],
-  ['link', 'Link'],
-  '|',
-  ['heading', 'Heading'],
-  ['quote', 'Quote'],
-  ['list', 'Bullet list'],
-  '|',
-  ['image', 'Image'],
-  ['table', 'Table'],
-  '|',
-  ['edit', 'Edit Markdown of this block'],
-];
+const BUTTONS = ['bold', 'italic', 'strike', 'code', 'link', '|', 'heading', 'quote', 'list', '|', 'image', 'table', '|', 'edit'];
 
-const TABLE_TEMPLATE = ['| Column 1 | Column 2 | Column 3 |', '| --- | --- | --- |', '|  |  |  |'];
+const TOGGLES = ['bold', 'italic', 'strike', 'code', 'link', 'quote', 'list'];
+
+const tableTemplate = () => [`| ${[1, 2, 3].map((n) => `${t('fmt.column')} ${n}`).join(' | ')} |`, '| --- | --- | --- |', '|  |  |  |'];
 
 const elOf = (n) => (n.nodeType === 1 ? n : n.parentElement);
 const fmtDest = (u) => (/[\s()<>]/.test(u) ? `<${u}>` : u);
@@ -85,28 +76,42 @@ function relPath(fromDir, target) {
 export function createFormatBar(o) {
   const bar = document.createElement('div');
   bar.id = 'fmtbar';
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', t('fmt.toolbar'));
+  bar.dataset.i18nLabel = 'fmt.toolbar';
   bar.hidden = true;
   bar.innerHTML =
     '<div class="fb-row fb-main">' +
     BUTTONS.map((b) =>
-      b === '|' ? '<span class="fb-sep"></span>' : `<button type="button" class="fb-btn" data-cmd="${b[0]}" title="${b[1]}">${icon(b[0], 17)}</button>`,
+      b === '|' ? '<span class="fb-sep"></span>' : `<button type="button" class="fb-btn" data-cmd="${b}" data-i18n-title="fmt.${b}">${icon(b, 17)}</button>`,
     ).join('') +
     '</div>' +
     '<div class="fb-row fb-form" hidden>' +
-    '<span class="fb-form-icon"></span><input spellcheck="false" />' +
-    `<button type="button" class="fb-btn" data-form="browse" title="Choose an image file">${icon('folder', 16)}</button>` +
-    `<button type="button" class="fb-btn" data-form="unlink" title="Remove link">${icon('unlink', 16)}</button>` +
-    `<button type="button" class="fb-btn fb-ok" data-form="ok" title="Apply (Enter)">${icon('check', 16)}</button>` +
-    '</div>' +
-    '<div class="fb-menu" hidden></div>';
+    '<span class="fb-form-icon"></span><input data-i18n-label="fmt.link" spellcheck="false" />' +
+    `<button type="button" class="fb-btn" data-form="browse" data-i18n-title="fmt.browse">${icon('folder', 16)}</button>` +
+    `<button type="button" class="fb-btn" data-form="unlink" data-i18n-title="fmt.unlink">${icon('unlink', 16)}</button>` +
+    `<button type="button" class="fb-btn fb-ok" data-form="ok" data-i18n-title="fmt.apply">${icon('check', 16)}</button>` +
+    '</div>';
+  applyStrings(bar);
   document.body.append(bar);
 
   const main = bar.querySelector('.fb-main');
   const form = bar.querySelector('.fb-form');
   const input = form.querySelector('input');
-  const menu = bar.querySelector('.fb-menu');
+  const button = (cmd) => main.querySelector(`[data-cmd="${cmd}"]`);
   let ctx = null;
   let formKind = null;
+  let formByKey = false; // opened from the keyboard, so that is where to go back to
+  let stop = button('bold'); // the one button the Tab key goes to
+
+  const hasMenu = (btn, yes) => {
+    if (btn.hasAttribute('aria-haspopup') === yes) return; // the menu may be open
+    for (const [name, value] of [['aria-haspopup', 'menu'], ['aria-expanded', 'false']]) {
+      if (yes) btn.setAttribute(name, value);
+      else btn.removeAttribute(name);
+    }
+  };
+  hasMenu(button('heading'), true);
 
   // ───────── reading the selection ─────────
 
@@ -125,12 +130,13 @@ export function createFormatBar(o) {
     const anc = elOf(range.commonAncestorContainer);
     if (!anc || anc === o.docEl || !o.docEl.contains(anc)) return null;
     if (anc.closest(NO_EDIT) || range.cloneContents().querySelector(NO_EDIT)) return null;
-    let top = anc;
-    while (top.parentElement !== o.docEl) top = top.parentElement;
-    if (!top.dataset.src) return null;
+    if (anc.closest('.math')) return null;
+    // Raw HTML has no data-ln: Markdown marks would not work in it.
+    const top = anc.closest('[data-src]');
+    if (!top?.dataset.ln) return null;
 
     const source = o.getSource();
-    const c = { range, source, top, anc, inline: null, cell: startEl.closest('td, th') };
+    const c = { range, source, top, anc, inline: null, cell: startEl.closest('td, th'), atoms: !!range.cloneContents().querySelector('[data-raw]') };
     const h1 = startEl.closest(INLINE_HOST);
     const h2 = elOf(range.endContainer).closest(INLINE_HOST);
     if (h1 && h1 === h2) c.inline = mapInline(range, h1, source);
@@ -166,7 +172,7 @@ export function createFormatBar(o) {
     if (s >= e) return null;
 
     const { from, text } = sliceOf(source, block);
-    const map = align(T, text);
+    const map = align(T, text, atomsOf(block));
     if (!map) return null;
     let ss = from + map.start[s];
     let se = from + map.end[e - 1];
@@ -214,22 +220,21 @@ export function createFormatBar(o) {
 
   function commit(next, select) {
     if (o.getSource() !== ctx.source) {
-      o.toast('The file changed — select the text again');
+      o.toast(t('fmt.fileChanged'));
       return hide();
     }
+    const byKey = bar.contains(document.activeElement);
     hide();
     o.commit(next);
     if (!select) return getSelection().removeAllRanges();
     const r = rangeFromSource(o.docEl, next, select[0], select[1]);
-    const sel = getSelection();
-    sel.removeAllRanges();
-    if (r) {
-      sel.addRange(r);
-      update();
-    }
+    if (!r) return getSelection().removeAllRanges();
+    selectRange(r);
+    update();
+    if (byKey && !bar.hidden) stop.focus();
   }
 
-  const fail = () => o.toast("Couldn't map this selection — double-click the block to edit its Markdown");
+  const fail = () => o.toast(t('fmt.cannotMap'));
 
   function toggleFormat(name) {
     if (!ctx?.inline) return fail();
@@ -321,7 +326,7 @@ export function createFormatBar(o) {
   function insertTable() {
     const [, b] = lineRange(ctx.top);
     const lines = ctx.source.split('\n');
-    const block = ['', ...TABLE_TEMPLATE];
+    const block = ['', ...tableTemplate()];
     if (lines[b] !== undefined && lines[b].trim()) block.push('');
     lines.splice(b, 0, ...block);
     commit(lines.join('\n'));
@@ -345,13 +350,13 @@ export function createFormatBar(o) {
       const at = row === ta ? ta + 2 : row + 1;
       lines.splice(at, 0, joinRow(prefix, Array(cols).fill('')));
     } else if (op === 'delrow') {
-      if (row === ta) return o.toast("The header row can't be deleted");
+      if (row === ta) return o.toast(t('fmt.headerRow'));
       lines.splice(row, 1);
     } else if (op === 'col' || op === 'delcol') {
-      if (op === 'delcol' && cols <= 1) return o.toast("A table needs at least one column");
+      if (op === 'delcol' && cols <= 1) return o.toast(t('fmt.lastColumn'));
       for (const i of rowLines) {
         const cells = splitRow(lines[i].slice(prefix.length));
-        if (op === 'col') cells.splice(col + 1, 0, i === ta + 1 ? '---' : i === ta ? 'Column' : '');
+        if (op === 'col') cells.splice(col + 1, 0, i === ta + 1 ? '---' : i === ta ? t('fmt.column') : '');
         else cells.splice(col, 1);
         lines[i] = joinRow(prefix, cells);
       }
@@ -369,30 +374,40 @@ export function createFormatBar(o) {
     const h = bar.offsetHeight;
     const topLimit = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tb-h')) || 44) + 8;
     let top = rect.top - h - 10;
-    const below = top < topLimit;
-    if (below) top = rect.bottom + 10;
+    if (top < topLimit) top = rect.bottom + 10;
     if (top > innerHeight - h - 8 || rect.bottom < topLimit) return hide();
     const left = Math.max(8, Math.min(innerWidth - w - 8, rect.left + rect.width / 2 - w / 2));
     bar.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-    bar.classList.toggle('below', below);
   }
 
   function syncButtons() {
     const inline = !!ctx.inline;
     const tag = ctx.top.tagName;
     const set = (cmd, enabled, on = false) => {
-      const btn = main.querySelector(`[data-cmd="${cmd}"]`);
+      const btn = button(cmd);
       btn.disabled = !enabled;
       btn.classList.toggle('on', enabled && on);
+      if (TOGGLES.includes(cmd)) btn.setAttribute('aria-pressed', enabled && on);
     };
     for (const f of Object.keys(FORMATS)) set(f, inline, !!activeEl(FORMATS[f].sel));
     set('link', inline, !!activeLink());
-    set('image', inline);
+    // These two take the visible text, which a formula doesn't have.
+    set('code', inline && !ctx.atoms, !!activeEl(FORMATS.code.sel));
+    set('image', inline && !ctx.atoms);
     set('heading', tag === 'P' || /^H\d$/.test(tag), /^H\d$/.test(tag));
     set('quote', true, tag === 'BLOCKQUOTE');
     set('list', tag === 'P' || tag === 'UL', tag === 'UL');
     set('table', true, !!ctx.cell);
     set('edit', true);
+    hasMenu(button('table'), !!ctx.cell); // elsewhere it inserts a table
+    setStop(stop.disabled ? buttons()[0] : stop);
+  }
+
+  const buttons = () => [...main.querySelectorAll('.fb-btn:not(:disabled)')];
+
+  function setStop(btn) {
+    stop = btn;
+    for (const b of main.querySelectorAll('.fb-btn')) b.tabIndex = b === btn ? 0 : -1;
   }
 
   function highlight(on) {
@@ -403,7 +418,6 @@ export function createFormatBar(o) {
 
   function show() {
     closeForm();
-    closeMenu();
     syncButtons();
     bar.hidden = false;
     position();
@@ -411,10 +425,12 @@ export function createFormatBar(o) {
 
   function hide() {
     if (bar.hidden) return;
-    bar.hidden = true;
+    if (main.querySelector('[aria-expanded="true"]')) closeMenu(true);
     closeForm();
-    closeMenu();
+    const byKey = bar.contains(document.activeElement);
+    bar.hidden = true;
     ctx = null;
+    if (byKey) focusDocument();
   }
 
   function update() {
@@ -426,13 +442,14 @@ export function createFormatBar(o) {
   }
 
   function openForm(kind) {
-    closeMenu();
+    formByKey = bar.contains(document.activeElement);
     formKind = kind;
     const link = kind === 'link' ? activeLink() : null;
     form.querySelector('.fb-form-icon').innerHTML = icon(kind, 16);
     form.querySelector('[data-form="browse"]').hidden = kind !== 'image';
     form.querySelector('[data-form="unlink"]').hidden = !link;
-    input.placeholder = kind === 'link' ? 'Paste or type a link…' : 'Image URL or path…';
+    input.placeholder = t(kind === 'link' ? 'fmt.linkPlaceholder' : 'fmt.imagePlaceholder');
+    input.setAttribute('aria-label', t(`fmt.${kind}`));
     input.value = link ? link.url : '';
     main.hidden = true;
     form.hidden = false;
@@ -444,32 +461,24 @@ export function createFormatBar(o) {
 
   function closeForm() {
     if (!formKind) return;
+    const from = button(formKind);
+    const inside = form.contains(document.activeElement);
     formKind = null;
     form.hidden = true;
     main.hidden = false;
     highlight(false);
+    if (!inside) return;
+    if (formByKey) from.focus();
+    else focusDocument();
   }
 
   function submitForm(remove = false) {
     const kind = formKind;
     const value = input.value.trim();
     closeForm();
+    selectRange(ctx.range); // the field took the selection
     if (kind === 'link') applyLink(value, remove);
     else if (kind === 'image') applyImage(value);
-  }
-
-  function openMenu(cmd, items) {
-    menu.innerHTML = items
-      .map(([id, label, on]) => `<button type="button" class="fb-item${on ? ' on' : ''}" data-item="${id}">${label}</button>`)
-      .join('');
-    menu.dataset.cmd = cmd;
-    const btn = main.querySelector(`[data-cmd="${cmd}"]`);
-    menu.style.left = `${btn.offsetLeft}px`;
-    menu.hidden = false;
-  }
-
-  function closeMenu() {
-    menu.hidden = true;
   }
 
   function run(cmd) {
@@ -484,34 +493,24 @@ export function createFormatBar(o) {
       getSelection().removeAllRanges();
       return o.editBlock(top);
     }
-    if (!menu.hidden && menu.dataset.cmd === cmd) return closeMenu();
-    if (cmd === 'heading') {
-      const level = /^H(\d)$/.exec(ctx.top.tagName)?.[1];
-      return openMenu('heading', [
-        ['h1', 'Heading 1', level === '1'],
-        ['h2', 'Heading 2', level === '2'],
-        ['h3', 'Heading 3', level === '3'],
-        ['h0', 'Normal text', !level],
-      ]);
-    }
-    if (cmd === 'table') {
-      if (!ctx.cell) return insertTable();
-      return openMenu('table', [
-        ['row', 'Insert row below'],
-        ['col', 'Insert column right'],
-        ['delrow', 'Delete row'],
-        ['delcol', 'Delete column'],
-        ['newtable', 'New table below'],
-      ]);
-    }
+    if (cmd === 'table' && !ctx.cell) return insertTable();
+    openMenu(MENUS[cmd](), { opener: button(cmd) });
   }
 
-  function runItem(id) {
-    closeMenu();
-    if (/^h\d$/.test(id)) return setHeading(Number(id[1]));
-    if (id === 'newtable') return insertTable();
-    tableOp(id);
-  }
+  const MENUS = {
+    heading() {
+      const level = Number(/^H(\d)$/.exec(ctx.top.tagName)?.[1] ?? 0);
+      const item = (n) => ({ label: n ? t('fmt.headingLevel', { n }) : t('fmt.normal'), on: n === level, run: () => setHeading(n) });
+      return [1, 2, 3, 0].map(item);
+    },
+    table: () => [
+      { label: t('fmt.rowBelow'), run: () => tableOp('row') },
+      { label: t('fmt.columnRight'), run: () => tableOp('col') },
+      { label: t('fmt.deleteRow'), run: () => tableOp('delrow') },
+      { label: t('fmt.deleteColumn'), run: () => tableOp('delcol') },
+      { label: t('fmt.newTable'), run: insertTable },
+    ],
+  };
 
   // Keep the document selection alive while clicking toolbar buttons.
   bar.addEventListener('mousedown', (e) => {
@@ -521,9 +520,17 @@ export function createFormatBar(o) {
     const btn = e.target.closest('[data-cmd]');
     if (btn && !btn.disabled) run(btn.dataset.cmd);
   });
-  menu.addEventListener('click', (e) => {
-    const it = e.target.closest('[data-item]');
-    if (it) runItem(it.dataset.item);
+  main.addEventListener('focusin', (e) => setStop(e.target));
+  main.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const all = buttons();
+    const at = all.indexOf(e.target);
+    const to = { ArrowLeft: at - 1, ArrowRight: (at + 1) % all.length, Home: 0, End: -1 }[e.key];
+    if (to !== undefined) all.at(to).focus();
+    else if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) focusDocument();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   });
   form.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-form]');
@@ -539,17 +546,15 @@ export function createFormatBar(o) {
       submitForm();
     }
   });
-  input.addEventListener('keydown', (e) => {
+  form.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && e.target === input) {
       e.preventDefault();
       submitForm();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       closeForm();
-      const sel = getSelection();
-      sel.removeAllRanges();
-      if (ctx) sel.addRange(ctx.range);
+      selectRange(ctx.range);
       position();
     }
   });
@@ -577,9 +582,16 @@ export function createFormatBar(o) {
     get visible() {
       return !bar.hidden;
     },
-    /** Handles Ctrl+B / Ctrl+I while the toolbar is up. Returns true if handled. */
+    /** Handles Ctrl+B, Ctrl+I and Tab while the toolbar is up. Returns true if handled. */
     handleKey(e) {
-      if (bar.hidden || formKind || !ctx || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return false;
+      if (bar.hidden || formKind || !ctx || e.shiftKey || e.altKey) return false;
+      const { activeElement } = document;
+      if (e.key === 'Tab' && !e.ctrlKey && (activeElement === document.body || scroller.contains(activeElement))) {
+        e.preventDefault();
+        stop.focus();
+        return true;
+      }
+      if (!(e.ctrlKey || e.metaKey)) return false;
       const k = e.key.toLowerCase();
       const cmd = k === 'b' ? 'bold' : k === 'i' ? 'italic' : null;
       if (!cmd || !ctx.inline) return false;

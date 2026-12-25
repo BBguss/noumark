@@ -7,6 +7,7 @@ Thanks for taking the time to contribute! This guide explains how to propose cha
 - **Report a bug.** Open an issue using the *Bug report* template. Include the Noumark version (shown in Windows **Settings → Apps → Installed apps**), your Windows version and, if possible, a small Markdown file that reproduces the problem.
 - **Suggest a feature.** Open an issue using the *Feature request* template. Describe the problem you're trying to solve before the solution you have in mind.
 - **Add a theme.** Themes are small (eight colours). See [docs/themes-and-layout.md](docs/themes-and-layout.md#adding-a-theme).
+- **Translate.** Interface text lives in `src/strings.js`; every key needs an English and an Indonesian text (`npm test` checks this).
 - **Improve the docs.** Typos, missing steps and better screenshots are all welcome.
 - **Write code.** Look for issues labelled `good first issue` or `help wanted`, or comment on an issue before starting larger work so we can agree on the approach.
 
@@ -27,10 +28,12 @@ See [docs/architecture.md](docs/architecture.md) for an overview of the code bef
 ## Before you open a pull request
 
 ```powershell
+npm test                                       # frontend tests (Vitest)
 npm run build                                  # the frontend must build
 cd src-tauri
-cargo fmt --check                              # Rust formatting
-cargo clippy --all-targets -- -D warnings      # Rust lints
+cargo fmt --all --check                        # Rust formatting
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                         # Rust tests
 ```
 
 Then test your change by hand in `npm run tauri dev`, with both a light and a dark theme. If you touched startup, file handling or the window lifecycle, also test the release build (`npm run tauri build`): open a file by double-clicking it, open a second file while the app is running, then close and reopen the app.

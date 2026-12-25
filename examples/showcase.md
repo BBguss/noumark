@@ -29,6 +29,14 @@ fn main() {
 Get-ChildItem -Recurse -Filter *.md | Measure-Object
 ```
 
+## Callouts
+
+> [!NOTE]
+> Useful information that readers should know.
+
+> [!WARNING]
+> Something that needs attention right away.
+
 ## Table
 
 | Feature         | Shortcut  | Notes                                 |
@@ -73,6 +81,7 @@ $$
 
 - [Back to the top](#welcome-to-noumark)
 - [Another document](./second.md)
+- A wiki link to the same page: [[second]]
 - [Tauri website](https://tauri.app)
 
 Footnotes work too.[^1]

@@ -25,15 +25,22 @@ function decodeEntity(s) {
 
 // Source regions that never produce visible text.
 const MASKS = [
-  /!\[[^\]]*\]\((?:<[^>]*>|[^)\s]*)(?:\s+"[^"]*")?\)/g, // images (alt text is not part of textContent)
+  /<!--[\s\S]*?-->/g,
+  /!\[[^\]]*\](?:\((?:<[^>]*>|[^)\s]*)(?:\s+"[^"]*")?\)|\[[^\]]*\])/g, // images (alt text is not part of textContent)
   /\]\((?:<[^>]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\)/g, // link destinations
   /\]\[[^\]]*\]/g, // reference link labels
+  /\[\[[^[\]\n|]*?\\?\|(?=[^[\]\n]*\]\])/g, // the page of a wiki link that shows other text
+  /^[ \t>]*>[ \t]*\[!\w+\][ \t]*$/gm, // callout markers
   /<\/?[a-zA-Z][\w-]*(?=[\s/>])[^>]*>/g, // raw HTML tags
   /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?(?:#{1,6}[ \t]+)?/gm, // block prefixes
 ];
 
+// Inside a code span everything is visible, however much it looks like syntax.
+const CODE = /(?<![\\`])(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
+
 function maskOf(src) {
   const mask = new Uint8Array(src.length);
+  const code = [...src.matchAll(CODE)].map((m) => [m.index, m.index + m[0].length]);
   for (const re of MASKS) {
     re.lastIndex = 0;
     for (let m; (m = re.exec(src)); ) {
@@ -41,6 +48,7 @@ function maskOf(src) {
         re.lastIndex++;
         continue;
       }
+      if (code.some(([a, b]) => a <= m.index && m.index < b)) continue;
       mask.fill(1, m.index, m.index + m[0].length);
     }
   }
@@ -50,15 +58,62 @@ function maskOf(src) {
 const isWs = (c) => /\s/.test(c);
 
 /**
+ * Formulas and footnote marks look nothing like their source, so md.js puts that
+ * into data-raw. Returns where they are in the element's textContent.
+ */
+export function atomsOf(el) {
+  return [...el.querySelectorAll('[data-raw]')].map((a) => {
+    const from = textOffset(el, a, 0);
+    return { from, to: from + a.textContent.length, raw: a.dataset.raw };
+  });
+}
+
+/** The source range of an atom at or after `from`, with its delimiters. */
+function findAtom(src, from, raw) {
+  if (raw.startsWith('[^') || raw === '^[') {
+    const a = src.indexOf(raw, from);
+    if (a < 0) return null;
+    if (raw !== '^[') return [a, a + raw.length];
+    for (let i = a + 2, depth = 1; i < src.length; i++) {
+      if (src[i] === '\\') i++;
+      else if (src[i] === '[') depth++;
+      else if (src[i] === ']' && !--depth) return [a, i + 1];
+    }
+    return null;
+  }
+  for (let k = src.indexOf(raw, from); k >= 0; k = src.indexOf(raw, k + 1)) {
+    let a = k;
+    let b = k + raw.length;
+    while (a > from && src[a - 1] === '$') a--;
+    while (src[b] === '$') b++;
+    if (a < k && b > k + raw.length) return [a, b];
+  }
+  return null;
+}
+
+/**
  * Aligns `text` (rendered) with `src` (Markdown). Returns per-character
  * [start, end) source offsets, or null if the text can't be found in order.
+ * `atoms` (see atomsOf) are mapped as a whole.
  */
-export function align(text, src) {
+export function align(text, src, atoms = []) {
   const mask = maskOf(src);
   const start = new Int32Array(text.length);
   const end = new Int32Array(text.length);
   let j = 0;
+  let next = 0;
   for (let i = 0; i < text.length; i++) {
+    const atom = atoms[next];
+    if (atom?.from === i) {
+      next++;
+      const range = findAtom(src, j, atom.raw);
+      if (!range) return null;
+      start.fill(range[0], i, atom.to);
+      end.fill(range[1], i, atom.to);
+      j = range[1];
+      i = atom.to - 1;
+      continue;
+    }
     const c = text[i];
     if (isWs(c)) {
       // Whitespace is flexible: the renderer adds newlines between table cells
@@ -167,7 +222,7 @@ export function rangeFromSource(root, source, ss, se) {
   }
   if (!best) return null;
   const { from, text } = sliceOf(source, best);
-  const map = align(best.textContent, text);
+  const map = align(best.textContent, text, atomsOf(best));
   if (!map) return null;
   let i0 = -1;
   let i1 = -1;

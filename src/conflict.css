@@ -1,0 +1,17 @@
+/* ───────────── changed on disk ───────────── */
+.modal-card.conflict { width: min(480px, 100%); }
+.conflict .set-head > span { min-width: 0; overflow-wrap: anywhere; }
+.conflict .set-head .ico, .choice .ico { flex: none; }
+.conflict-body { padding: 14px 18px 16px; overflow-y: auto; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.conflict-body p { margin: 0 0 8px; }
+.conflict-diff .diff { max-height: 220px; margin-top: 10px; padding: 10px 0 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--code-bg); }
+.conflict-diff .diff-key { padding: 0 12px 8px; }
+.conflict-diff .diff-row { grid-template-columns: 22px minmax(0, 1fr); padding: 0 12px 0 6px; font-size: 12px; }
+.diff-gap { padding: 2px 12px; background: var(--hover); color: var(--muted); font-size: 11.5px; text-align: center; }
+.choices { display: grid; gap: 8px; margin-top: 14px; }
+.choice { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font: inherit; text-align: left; cursor: pointer; transition: background 0.12s; }
+.choice:hover { background: var(--hover); }
+.choice .ico { margin-top: 1px; color: var(--accent); }
+.choice :is(b, small) { display: block; }
+.choice b { font-size: 13px; font-weight: 600; color: var(--text); }
+.choice small { margin-top: 1px; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }

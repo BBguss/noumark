@@ -1,7 +1,7 @@
 {
   "name": "noumark",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A fast, beautiful Markdown reader & editor for Windows, built with Rust and Tauri.",
   "license": "MIT",
   "repository": {
@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "vitest run",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -27,6 +28,8 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.1.0",
-    "vite": "^5.4.11"
+    "jsdom": "^26.1.0",
+    "vite": "^5.4.11",
+    "vitest": "^3.2.4"
   }
 }

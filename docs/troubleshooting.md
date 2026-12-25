@@ -29,7 +29,7 @@ Noumark shows Mermaid's own error message in place of the diagram. Check the syn
 
 ### My edit was replaced by the version on disk
 
-Noumark never reloads while a block edit or save is pending. If another program writes the file *after* your edit was saved, the newer file on disk wins and the changed blocks are highlighted. Use your version control (for example `git diff`) to compare.
+Noumark merges changes that another program makes while you edit, and asks when both changed the same lines. If another program writes the file *after* your edit was saved, the newer file on disk wins and the changed blocks are highlighted. Open **Version history** from the File menu to see your text and bring it back.
 
 ### The sidebar doesn't list all files
 
@@ -37,7 +37,7 @@ The sidebar scans the document's Git repository root, or its folder if there's n
 
 ### Reset all settings
 
-Open **Settings** (<kbd>Ctrl</kbd>+<kbd>,</kbd>) and click **Reset to defaults**. To wipe everything, including recent files and window position, close Noumark and delete:
+Open **Settings** (<kbd>Ctrl</kbd>+<kbd>,</kbd>) and click **Reset to defaults** on the pages Look and Editing. To wipe everything, including recent files, drafts, stored versions and window position, close Noumark and delete:
 
 - `%APPDATA%\com.kroombox.noumark\`
 - `%LOCALAPPDATA%\com.kroombox.noumark\`

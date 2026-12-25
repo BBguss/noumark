@@ -1,0 +1,16 @@
+[package]
+name = "noumark-core"
+version = "0.2.0"
+description = "The parts of Noumark that need no window: files, encodings, links and folders"
+license = "MIT"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
