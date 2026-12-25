@@ -39,6 +39,7 @@ applyStrings(bar);
 document.body.append(bar);
 
 const rowsOf = (el) => [...el.rows];
+const read = (el) => tableAt(state.source, ...lineRange(el));
 const cellOf = () => rowsOf(at.el)[at.row]?.cells[at.col];
 
 function place() {
@@ -61,7 +62,7 @@ function paint() {
   at.col = clamp(at.col, at.el.rows[0].cells.length - 1);
   at.el.classList.add('picked');
   cellOf()?.classList.add('picked');
-  const align = tableAt(state.source, at.line)?.align[at.col] || 'left';
+  const align = read(at.el)?.align[at.col] || 'left';
   for (const id of ['left', 'center', 'right']) {
     const b = bar.querySelector(`[data-cmd="${id}"]`);
     b.classList.toggle('on', id === align);
@@ -81,13 +82,10 @@ function choose(row, col) {
 export function open(el) {
   if (refused()) return;
   if (at?.el === el) return close();
-  const [first] = lineRange(el);
-  const table = tableAt(state.source, first);
-  // Tables in a list item, for example, are not where their lines begin.
-  if (state.rendered !== state.source || table?.start !== first) return toast(t('table.cannot'));
+  if (state.rendered !== state.source || !read(el)) return toast(t('table.cannot'));
   fmtbar.hide();
   window.getSelection()?.removeAllRanges();
-  at = { doc: docId(), line: first, row: Math.min(1, el.rows.length - 1), col: 0, el };
+  at = { doc: docId(), line: lineRange(el)[0], row: Math.min(1, el.rows.length - 1), col: 0, el };
   paint();
   el.focus({ preventScroll: true });
 }
@@ -119,16 +117,16 @@ export function refresh() {
 /** Changes the table and moves the chosen cell to where its text went. */
 function change(fn, row = at.row, col = at.col) {
   if (refused()) return;
-  const table = state.rendered === state.source && tableAt(state.source, at.line);
-  if (table?.start !== at.line) return renderDoc();
+  const table = state.rendered === state.source && read(at.el);
+  if (!table) return renderDoc();
   Object.assign(at, { row, col });
   commitSource(putTable(state.source, fn(table)));
 }
 
 function remove() {
   if (refused()) return;
-  const table = tableAt(state.source, at.line);
-  if (table?.start !== at.line) return renderDoc();
+  const table = state.rendered === state.source && read(at.el);
+  if (!table) return renderDoc();
   const lines = state.source.split('\n');
   // Not two empty lines where the table was.
   const extra = !lines[table.start - 1]?.trim() && lines[table.end] === '' ? 1 : 0;
@@ -141,16 +139,15 @@ function remove() {
 
 function rowMenu() {
   const { row, el } = at;
-  const known = row < (tableAt(state.source, at.line)?.rows.length ?? 0);
   const last = el.rows.length - 1;
   return [
-    { icon: 'up', label: t('table.rowAbove'), off: row < 1 || !known, run: () => change((x) => insertRow(x, row)) },
-    { icon: 'down', label: t('fmt.rowBelow'), off: !known, run: () => change((x) => insertRow(x, row + 1), row + 1) },
+    { icon: 'up', label: t('table.rowAbove'), off: row < 1, run: () => change((x) => insertRow(x, row)) },
+    { icon: 'down', label: t('fmt.rowBelow'), run: () => change((x) => insertRow(x, row + 1), row + 1) },
     '|',
-    { icon: 'up', label: t('table.up'), off: row < 2 || !known, run: () => change((x) => moveRow(x, row, row - 1), row - 1) },
-    { icon: 'down', label: t('table.down'), off: row < 1 || row >= last || !known, run: () => change((x) => moveRow(x, row, row + 1), row + 1) },
+    { icon: 'up', label: t('table.up'), off: row < 2, run: () => change((x) => moveRow(x, row, row - 1), row - 1) },
+    { icon: 'down', label: t('table.down'), off: row < 1 || row >= last, run: () => change((x) => moveRow(x, row, row + 1), row + 1) },
     '|',
-    { icon: 'trash', label: t('fmt.deleteRow'), danger: true, off: row < 1 || !known, run: () => change((x) => deleteRow(x, row)) },
+    { icon: 'trash', label: t('fmt.deleteRow'), danger: true, off: row < 1, run: () => change((x) => deleteRow(x, row)) },
   ];
 }
 
