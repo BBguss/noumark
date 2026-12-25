@@ -48,6 +48,8 @@ export const STRINGS = {
 
     'save.editing': 'Editing…',
     'save.saved': 'Saved',
+    'save.paused': 'Not saved — Ctrl+S to decide',
+    'save.readonly': 'Read-only',
     'save.error': 'Save failed',
     'save.failed': 'Save failed: {error}',
 
@@ -58,6 +60,28 @@ export const STRINGS = {
     'open.drop': 'Drop to open',
     'open.dropOther': 'Drop a Markdown file to open it',
     'disk.updated': 'Updated — file changed on disk',
+    'disk.merged': 'Merged with changes made by another program',
+
+    'readonly.attribute': 'This file is read-only',
+    'readonly.undecodable': "This file is damaged or isn't text, so it can't be edited here",
+
+    'ask.later': 'Decide later',
+    'ask.discard': 'Discard my changes',
+    'conflict.title': '{name} was changed by another program',
+    'conflict.text': 'It changed the same lines as you. Nothing has been saved yet. Which version do you want to keep?',
+    'conflict.mine': 'Keep mine',
+    'conflict.disk': 'Use the version on disk',
+    'conflict.copy': 'Save mine as a copy',
+    'conflict.copyLabel': 'my version',
+    'conflict.copied': 'Your version was saved as {name}',
+    'missing.title': '{name} no longer exists',
+    'missing.text': 'It was moved or deleted while you had unsaved changes.',
+    'missing.again': 'Save it here again',
+    'encoding.title': 'This file cannot store “{character}”',
+    'encoding.text': 'It uses the older encoding {encoding}. Converting it to UTF-8 keeps all text as it is.',
+    'encoding.convert': 'Convert to UTF-8 and save',
+    'leave.title': 'Your changes are not saved',
+    'leave.retry': 'Try again',
 
     'link.notFound': 'Link not found: {link}',
     'link.network': 'Not opened — this link points to another computer: {link}',
@@ -200,6 +224,7 @@ export const STRINGS = {
     'fmt.lastColumn': 'A table needs at least one column',
 
     'error.badRegex': 'This search pattern is not valid',
+    'error.changed': 'Another program just changed this file; try again',
     'error.denied': 'Windows denied access to this file or folder',
     'error.draftDamaged': 'This draft can no longer be read',
     'error.exists': 'There is already a file with this name',
@@ -263,6 +288,8 @@ export const STRINGS = {
 
     'save.editing': 'Mengedit…',
     'save.saved': 'Tersimpan',
+    'save.paused': 'Belum tersimpan — Ctrl+S untuk memilih',
+    'save.readonly': 'Hanya baca',
     'save.error': 'Gagal menyimpan',
     'save.failed': 'Gagal menyimpan: {error}',
 
@@ -273,6 +300,28 @@ export const STRINGS = {
     'open.drop': 'Lepas untuk membuka',
     'open.dropOther': 'Lepas file Markdown untuk membukanya',
     'disk.updated': 'Diperbarui — file berubah di disk',
+    'disk.merged': 'Digabung dengan perubahan dari program lain',
+
+    'readonly.attribute': 'File ini hanya bisa dibaca',
+    'readonly.undecodable': 'File ini rusak atau bukan teks, jadi tidak bisa diedit di sini',
+
+    'ask.later': 'Putuskan nanti',
+    'ask.discard': 'Buang perubahan saya',
+    'conflict.title': '{name} diubah oleh program lain',
+    'conflict.text': 'Baris yang diubah sama dengan yang Anda ubah. Belum ada yang disimpan. Versi mana yang ingin dipakai?',
+    'conflict.mine': 'Pakai versi saya',
+    'conflict.disk': 'Pakai versi di disk',
+    'conflict.copy': 'Simpan versi saya sebagai salinan',
+    'conflict.copyLabel': 'versi saya',
+    'conflict.copied': 'Versi Anda disimpan sebagai {name}',
+    'missing.title': '{name} sudah tidak ada',
+    'missing.text': 'File ini dipindahkan atau dihapus saat perubahan Anda belum tersimpan.',
+    'missing.again': 'Simpan lagi di sini',
+    'encoding.title': 'File ini tidak bisa menyimpan “{character}”',
+    'encoding.text': 'File ini memakai encoding lama {encoding}. Mengubahnya ke UTF-8 tidak mengubah teksnya.',
+    'encoding.convert': 'Ubah ke UTF-8 dan simpan',
+    'leave.title': 'Perubahan Anda belum tersimpan',
+    'leave.retry': 'Coba lagi',
 
     'link.notFound': 'Tautan tidak ditemukan: {link}',
     'link.network': 'Tidak dibuka — tautan ini menuju komputer lain: {link}',
@@ -415,6 +464,7 @@ export const STRINGS = {
     'fmt.lastColumn': 'Tabel perlu minimal satu kolom',
 
     'error.badRegex': 'Pola pencarian ini tidak valid',
+    'error.changed': 'Program lain baru saja mengubah file ini; coba lagi',
     'error.denied': 'Windows menolak akses ke file atau folder ini',
     'error.draftDamaged': 'Draf ini tidak bisa dibaca lagi',
     'error.exists': 'Sudah ada file dengan nama ini',

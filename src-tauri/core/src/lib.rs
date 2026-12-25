@@ -5,6 +5,7 @@
 
 pub mod assets;
 pub mod check;
+pub mod document;
 pub mod drafts;
 pub mod error;
 pub mod files;
@@ -17,6 +18,7 @@ pub mod markdown;
 pub mod paths;
 pub mod scan;
 pub mod search;
+pub mod text;
 pub mod walk;
 pub mod window;
 

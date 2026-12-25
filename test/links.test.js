@@ -28,7 +28,7 @@ test('a link to another computer is refused', async () => {
   app.$('#doc a').click();
   await until(() => toastText(app));
   expect(toastText(app)).toContain('another computer');
-  expect(app.called('read_file')).toHaveLength(1);
+  expect(app.called('read_document')).toHaveLength(1);
 });
 
 test('a middle click takes the same way as a normal click', async () => {

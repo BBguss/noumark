@@ -135,7 +135,7 @@ kbd {
 #doc-title { overflow: hidden; text-overflow: ellipsis; }
 #save-state { font-weight: 400; font-size: 11.5px; color: var(--muted); transition: opacity 0.3s; }
 #save-state[data-state='saved'] { color: #2fa36b; }
-#save-state[data-state='error'] { color: #e5484d; }
+#save-state[data-state='error'], #save-state[data-state='paused'] { color: #e5484d; }
 
 .icon-btn {
   width: 32px; height: 32px; border: 0; border-radius: 8px;
@@ -493,7 +493,7 @@ kbd {
   display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh;
   animation: fade 0.12s;
 }
-#palette[hidden], #findbar[hidden], #settings[hidden] { display: none; }
+#palette[hidden], #findbar[hidden], #settings[hidden], #ask[hidden] { display: none; }
 @keyframes fade { from { opacity: 0; } }
 .palette-card {
   width: min(640px, calc(100vw - 32px)); border-radius: 16px; overflow: hidden;
@@ -576,6 +576,22 @@ kbd {
 .fb-item:hover { background: var(--hover); color: var(--text); }
 .fb-item.on { color: var(--accent-text); font-weight: 600; }
 ::highlight(fmt-pending) { background: var(--accent-soft); }
+
+/* ───────────── question ───────────── */
+#ask {
+  position: fixed; inset: var(--tb-h) 0 0 0; z-index: 55;
+  background: rgba(10, 10, 20, 0.28); display: grid; place-items: center; padding: 16px;
+  animation: fade 0.12s;
+}
+.ask-card {
+  width: min(520px, 100%); padding: 22px 24px 18px; border-radius: 16px; outline: 0;
+  background: var(--surface); box-shadow: var(--shadow-lg); animation: drop 0.18s var(--ease);
+}
+.ask-card h2 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
+.ask-card p { margin: 0 0 18px; color: var(--muted); font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.ask-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.ask-actions .btn { height: 34px; padding: 0 13px; font-size: 13px; }
+.btn.quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); margin-right: auto; }
 
 /* ───────────── toast & drop ───────────── */
 #toast {

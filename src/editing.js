@@ -14,7 +14,14 @@ function autosize(ta) {
   ta.style.height = ta.scrollHeight + 2 + 'px';
 }
 
+/** Edits to a read-only file could not be saved, so they don't start. */
+function refused() {
+  if (state.readOnly) toast(t(`readonly.${state.readOnly}`));
+  return !!state.readOnly;
+}
+
 export function startBlockEdit(el) {
+  if (refused()) return;
   if (state.blockEdit) commitBlockEdit();
   const [a, b] = el.dataset.src.split(':').map(Number);
   const original = sourceLines().slice(a, b).join('\n');
@@ -82,6 +89,7 @@ export function cancelBlockEdit() {
 }
 
 export function toggleTask(line) {
+  if (refused()) return;
   const lines = sourceLines();
   const m = lines[line]?.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/);
   if (!m) return;
@@ -101,6 +109,7 @@ export function commitSource(next, { flash = false } = {}) {
 }
 
 function stepHistory(from, to, nothing) {
+  if (refused()) return;
   const prev = from.pop();
   if (prev === undefined) return toast(t(nothing));
   to.push(state.source);
@@ -114,7 +123,7 @@ export const redo = () => stepHistory(state.redo, state.undo, 'redo.nothing');
 
 export const fmtbar = createFormatBar({
   docEl,
-  enabled: () => state.mode === 'read' && !!state.path && !state.blockEdit,
+  enabled: () => state.mode === 'read' && !!state.path && !state.blockEdit && !state.readOnly,
   getSource: () => state.source,
   commit: (next) => commitSource(next),
   docDir: () => state.path && dirname(state.path),

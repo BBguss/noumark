@@ -3,8 +3,13 @@
 export const state = {
   path: null,
   source: '',
-  eol: '\n',
+  // The version on disk that this app last read or wrote: its text, line
+  // endings (see splitEol), encoding and stamp, and why it can't be written.
   lastWritten: null,
+  eols: '\n',
+  encoding: 'utf-8',
+  stamp: null,
+  readOnly: null,
   blocks: new Set(),
   toc: [],
   files: [],
@@ -15,6 +20,8 @@ export const state = {
   fwd: [],
   mode: 'read',
   saveTimer: null,
+  saveError: null,
+  paused: false, // autosave waits for a decision of the user
   blockEdit: null,
   pendingReload: false,
   undo: [],

@@ -21,8 +21,10 @@ pub struct Draft {
     /// Set when this is unsaved work on an existing file.
     #[serde(default)]
     pub path: Option<String>,
+    /// The text of that file when it was last read or saved, so that the draft
+    /// can be merged if the file has changed since.
     #[serde(default)]
-    pub eol: Option<String>,
+    pub base: Option<String>,
     #[serde(default)]
     pub saved_at: u64,
     #[serde(default)]
@@ -124,7 +126,7 @@ mod tests {
             id: id.into(),
             title: "Untitled".into(),
             path: None,
-            eol: None,
+            base: None,
             saved_at,
             content: content.into(),
         }

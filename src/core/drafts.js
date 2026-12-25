@@ -1,6 +1,8 @@
 // Keeps unsaved text safe: a draft is written a moment after each change and
 // removed once the text is in its file or the user discards it.
 
+import { merge3 } from '../lines.js';
+
 export const newDraftId = (now = Date.now(), random = Math.random()) =>
   `${now.toString(36)}-${Math.floor(random * 36 ** 6).toString(36).padStart(6, '0')}`;
 
@@ -34,7 +36,7 @@ export function createDraftKeeper({ save, discard, onError = () => {}, idle = 70
   }
 
   return {
-    /** draft: { id, title, path, eol, content } */
+    /** draft: { id, title, path, base, content }; base is the file's text it started from */
     update(draft) {
       const old = waiting.get(draft.id);
       if (old) clearTimeout(old.timer);
@@ -62,3 +64,12 @@ export const recoverable = (list, docs) => {
   const used = new Set(docs.map((d) => d.draft));
   return list.filter((d) => !used.has(d.id));
 };
+
+/**
+ * The text to go on with after a crash, given what the file holds now. Null
+ * means both changed the same lines and the user has to choose.
+ */
+export function restoreDraft({ content, base }, onDisk = null) {
+  if (onDisk === null || base == null || onDisk === base) return content;
+  return merge3(base, content, onDisk);
+}

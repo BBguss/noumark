@@ -2,6 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { joinEol } from '../lines.js';
 import { basename, dirname, joinPath } from '../paths.js';
 import { t } from '../strings.js';
 import { files } from './api.js';
@@ -45,22 +46,32 @@ export async function askTarget({ dir, name, ext = 'md', filter = t('open.markdo
 /**
  * Writes the document to another place. Links and images that are relative to
  * the old folder are rewritten so they still lead to the same files.
- * @returns {Promise<{path: string, source: string, links: number}>}
- *   the text as written, with "\n" line ends, and how many links changed
+ * @param {string} target
+ * @param {object} doc  the fields of `state` that describe the document:
+ *   { source, path, lastWritten, eols, encoding }; only `source` is needed
+ * @returns {Promise<{path: string, links: number}>} how many links changed
  */
-export async function writeTo(target, { source, path = null, eol = '\n' }) {
-  let result = { source, links: 0 };
-  if (path && !samePath(dirname(path), dirname(target))) result = await files.rebaseLinks(source, path, target);
-  await invoke('write_file', { path: target, content: result.source.replace(/\n/g, eol) });
-  return { path: target, ...result };
+export async function writeTo(target, { source, path = null, lastWritten, eols = '\n', encoding = 'utf-8' }) {
+  const { raw } = joinEol(source, lastWritten ?? source, eols);
+  let text = raw;
+  let links = 0;
+  if (path && !samePath(dirname(path), dirname(target))) ({ source: text, links } = await files.rebaseLinks(raw, path, target));
+  // The save dialog has asked about replacing an existing file.
+  const existing = await invoke('read_document', { path: target }).catch(() => null);
+  const save = (enc) => invoke('save_document', { path: target, text, encoding: enc, base: existing?.stamp ?? null });
+  let result = await save(encoding);
+  if (result.status === 'unencodable') result = await save('utf-8');
+  if (result.status !== 'saved') throw new Error('changed');
+  return { path: target, links };
 }
 
 /**
- * Asks where, then writes. "Save As" continues with the returned path as the
- * open document; "save a copy" ignores it. Null means the user cancelled.
+ * Asks where, then writes. "Save As" goes on with openFile(path); "save a copy"
+ * only tells the user. Null means the user cancelled.
  */
-export async function saveAs({ source, path = null, eol, title }) {
+export async function saveAs(doc, { title } = {}) {
+  const { source, path } = doc;
   const name = path ? basename(path).replace(/\.[^.]+$/, '') : suggestName(source);
   const target = await askTarget({ dir: path ? dirname(path) : undefined, name, title });
-  return target && writeTo(target, { source, path, eol });
+  return target && writeTo(target, doc);
 }

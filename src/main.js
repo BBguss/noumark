@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { openFile, setSaveState, scheduleSave, flushSave, reloadFromDisk } from './document.js';
+import { openFile, scheduleSave, flushSave, settle, reloadFromDisk } from './document.js';
 import { win, $, app, docEl, scroller, sourceEl, toast } from './dom.js';
 import { startBlockEdit, commitBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
 import { pickFile } from './files.js';
@@ -88,6 +88,7 @@ sourceEl.addEventListener('input', () => {
 });
 
 sourceEl.addEventListener('keydown', (e) => {
+  if (sourceEl.readOnly) return;
   if (e.key === 'Tab') {
     e.preventDefault();
     insertAtCursor(sourceEl, '  ');
@@ -137,11 +138,27 @@ $('#btn-mode').addEventListener('click', () => (state.path ? setMode(state.mode 
 
 $('#win-min').addEventListener('click', () => win.minimize());
 $('#win-max').addEventListener('click', () => win.toggleMaximize());
-$('#win-close').addEventListener('click', async () => {
-  if (state.blockEdit) commitBlockEdit();
-  await flushSave();
-  win.close();
-});
+$('#win-close').addEventListener('click', () => win.close());
+
+// Every way to close the window ends here: the button, Alt+F4, the taskbar.
+let closing = false;
+let closeFailed = false;
+function onCloseRequested(e) {
+  e.preventDefault();
+  if (closing) return;
+  closing = true;
+  return settle()
+    .catch((error) => {
+      // An unexpected error must not make the window impossible to close.
+      console.error(error);
+      const again = closeFailed;
+      closeFailed = true;
+      return again;
+    })
+    .then((ok) => ok && win.destroy())
+    .finally(() => (closing = false));
+}
+
 win.onResized(async () => {
   const max = await win.isMaximized();
   $('#win-max').innerHTML = max ? '&#xE923;' : '&#xE922;';
@@ -209,13 +226,13 @@ document.addEventListener('keydown', (e) => {
   if (ctrl && k === ']') return e.preventDefault(), stepWidth(1);
   if (ctrl && k === 'f') return e.preventDefault(), openFind();
   if (ctrl && k === '.') return e.preventDefault(), toggleFocus();
-  if (ctrl && k === 's') return e.preventDefault(), flushSave().then(() => setSaveState('saved'));
+  if (ctrl && k === 's') return e.preventDefault(), commitBlockEdit(), flushSave();
   if (ctrl && (k === '=' || k === '+')) return e.preventDefault(), setZoom(prefs.zoom + 10);
   if (ctrl && k === '-') return e.preventDefault(), setZoom(prefs.zoom - 10);
   if (ctrl && k === '0') return e.preventDefault(), setZoom(100);
   if (e.altKey && e.key === 'ArrowLeft') return e.preventDefault(), goBack();
   if (e.altKey && e.key === 'ArrowRight') return e.preventDefault(), goForward();
-  if (e.key === 'F5') return e.preventDefault(), reloadFromDisk(), refreshTree({ force: true });
+  if (e.key === 'F5') return e.preventDefault(), reloadFromDisk({ force: true }), refreshTree({ force: true });
   if (ctrl && (k === 'r' || k === 'g' || k === 'u' || k === 'j')) return e.preventDefault();
   if (e.key === 'Escape') {
     if (fmtbar.visible) return fmtbar.hide(), window.getSelection()?.removeAllRanges();
@@ -259,6 +276,7 @@ async function init() {
   initResizer($('#rz-toc'), 'tocW', -1, 160, 440);
   new ResizeObserver(() => fitWide()).observe(scroller);
   try {
+    win.onCloseRequested(onCloseRequested);
     await listen('open-file', (e) => openFile(e.payload));
     listen('file-changed', (e) => {
       if (e.payload !== state.path) return;

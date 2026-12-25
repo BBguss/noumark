@@ -14,19 +14,19 @@ export function updateNav() {
   $('#btn-forward').disabled = !state.fwd.length;
 }
 
-export function goBack() {
-  const prev = state.back.pop();
-  if (!prev) return;
-  state.fwd.push({ path: state.path, scroll: scroller.scrollTop });
-  openFile(prev.path, { push: false, scroll: prev.scroll });
+async function step(from, to) {
+  const next = from.pop();
+  if (!next) return;
+  const here = { path: state.path, scroll: scroller.scrollTop };
+  to.push(here);
+  const result = await openFile(next.path, { push: false, scroll: next.scroll });
+  if (result === 'unsaved') from.push(next);
+  if (result === 'unsaved' || result === 'failed') to.splice(to.indexOf(here), 1);
+  updateNav();
 }
 
-export function goForward() {
-  const next = state.fwd.pop();
-  if (!next) return;
-  state.back.push({ path: state.path, scroll: scroller.scrollTop });
-  openFile(next.path, { push: false, scroll: next.scroll });
-}
+export const goBack = () => step(state.back, state.fwd);
+export const goForward = () => step(state.fwd, state.back);
 
 export function scrollToId(id, smooth = true) {
   const el = document.getElementById(id);

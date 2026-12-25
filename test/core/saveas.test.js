@@ -1,16 +1,17 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, test } from 'vitest';
 import { saveAs, suggestName, withExtension } from '../../src/core/saveas.js';
 
 let calls;
 let answers;
 beforeEach(() => {
-  calls = [];
-  answers = {};
+  calls = {};
+  answers = { save_document: { status: 'saved' } };
   window.__TAURI_INTERNALS__ = {
-    invoke: vi.fn(async (cmd, args) => {
-      calls.push([cmd, args]);
-      return answers[cmd] ?? null;
-    }),
+    async invoke(cmd, args) {
+      (calls[cmd] ??= []).push(args);
+      const answer = answers[cmd];
+      return (typeof answer === 'function' ? answer(args) : answer) ?? null;
+    },
   };
 });
 
@@ -33,21 +34,37 @@ test('an extension is only added when there is none that fits', () => {
 
 test('a new document is suggested by name and written with its line ends', async () => {
   answers['plugin:dialog|save'] = 'C:\\n\\Plan';
-  const saved = await saveAs({ source: '# Plan\ntext\n', eol: '\r\n' });
-  expect(saved).toEqual({ path: 'C:\\n\\Plan.md', source: '# Plan\ntext\n', links: 0 });
-  expect(calls[0][1].options.defaultPath).toBe('Plan.md');
-  expect(calls[1]).toEqual(['write_file', { path: 'C:\\n\\Plan.md', content: '# Plan\r\ntext\r\n' }]);
+  answers.read_document = () => Promise.reject('not found');
+  expect(await saveAs({ source: '# Plan\ntext\n', path: null, eols: '\r\n' })).toEqual({ path: 'C:\\n\\Plan.md', links: 0 });
+  expect(calls['plugin:dialog|save'][0].options.defaultPath).toBe('Plan.md');
+  expect(calls.save_document).toEqual([{ path: 'C:\\n\\Plan.md', text: '# Plan\r\ntext\r\n', encoding: 'utf-8', base: null }]);
 });
 
 test('links follow the document to another folder', async () => {
   answers['plugin:dialog|save'] = 'C:\\other\\a.md';
   answers.rebase_links = { source: '[b](../n/b.md)', links: 1 };
-  const saved = await saveAs({ source: '[b](b.md)', path: 'C:\\n\\a.md' });
-  expect(saved).toEqual({ path: 'C:\\other\\a.md', source: '[b](../n/b.md)', links: 1 });
-  expect(calls[2][1].content).toBe('[b](../n/b.md)');
+  const doc = { source: '[b](b.md)', path: 'C:\\n\\a.md', lastWritten: '[b](b.md)', encoding: 'utf-16le' };
+  expect(await saveAs(doc)).toEqual({ path: 'C:\\other\\a.md', links: 1 });
+  expect(calls.save_document[0]).toMatchObject({ text: '[b](../n/b.md)', encoding: 'utf-16le' });
+});
+
+test('replacing a file names the version the user agreed to replace', async () => {
+  answers['plugin:dialog|save'] = 'C:\\n\\b.md';
+  answers.read_document = { stamp: 's1' };
+  await saveAs({ source: 'x', path: 'C:\\n\\a.md' });
+  expect(calls.save_document[0].base).toBe('s1');
+  answers.save_document = { status: 'conflict' };
+  await expect(saveAs({ source: 'x', path: 'C:\\n\\a.md' })).rejects.toThrow('changed');
+});
+
+test('text the old encoding cannot hold is saved as UTF-8', async () => {
+  answers['plugin:dialog|save'] = 'C:\\n\\b.md';
+  answers.save_document = ({ encoding }) => ({ status: encoding === 'utf-8' ? 'saved' : 'unencodable' });
+  await saveAs({ source: '→', path: 'C:\\n\\a.md', encoding: 'windows-1252' });
+  expect(calls.save_document.map((c) => c.encoding)).toEqual(['windows-1252', 'utf-8']);
 });
 
 test('cancelling writes nothing', async () => {
   expect(await saveAs({ source: 'x', path: 'C:\\n\\a.md' })).toBeNull();
-  expect(calls).toHaveLength(1);
+  expect(Object.keys(calls)).toEqual(['plugin:dialog|save']);
 });
