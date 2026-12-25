@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use crate::fsutil::{decode_text, normalize, path_key, relative, write_atomic};
-use crate::links::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
+use crate::markdown::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
 use crate::walk::{self, is_markdown, Stop};
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -282,7 +282,7 @@ impl LinkIndex {
         } else {
             dest_from(written, from, new)
         };
-        let short = is_markdown(old) && !is_markdown(Path::new(&links::percent_decode(written)));
+        let short = is_markdown(old) && !is_markdown(Path::new(&markdown::percent_decode(written)));
         if short && is_markdown(Path::new(&path)) {
             path = strip_md(&path);
         }
@@ -297,8 +297,8 @@ fn read_links(path: &Path, len: u64) -> Vec<(Link, String)> {
     let Some(src) = fs::read(path).ok().and_then(|b| decode_text(&b)) else {
         return Vec::new();
     };
-    let starts = links::line_starts(&src);
-    links::scan(&src)
+    let starts = markdown::line_starts(&src);
+    markdown::scan(&src)
         .into_iter()
         .map(|l| {
             let c = context(&src, &starts, l.line);
@@ -362,7 +362,7 @@ impl RenamePlan {
 fn rewrite(src: &str, f: impl Fn(&Link) -> Option<String>) -> String {
     let mut out = String::with_capacity(src.len());
     let mut at = 0;
-    for link in links::scan(src) {
+    for link in markdown::scan(src) {
         if link.range.start < at {
             continue;
         }
@@ -406,7 +406,7 @@ fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
         return None;
     };
     let (written, suffix) = split_suffix(&link.dest);
-    let absolute = Path::new(&links::percent_decode(written)).is_absolute();
+    let absolute = Path::new(&markdown::percent_decode(written)).is_absolute();
     if rooted || absolute || locate(&path, false, &link.dest, None).is_none() {
         // Links that were already broken keep their text.
         return None;

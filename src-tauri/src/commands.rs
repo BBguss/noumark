@@ -15,7 +15,7 @@ use noumark_core::files::{self, Renamed};
 use noumark_core::history::{self, History, Policy, Version};
 use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
 use noumark_core::jobs::Jobs;
-use noumark_core::links::percent_decode;
+use noumark_core::markdown::percent_decode;
 use noumark_core::search::{self, FileMatches, Query};
 use noumark_core::{assets, error, fsutil};
 use serde::Serialize;

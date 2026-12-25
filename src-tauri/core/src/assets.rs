@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::error::{self, from_io};
 use crate::fsutil::{create_new, relative, sanitize_stem};
-use crate::links::encode_dest;
+use crate::markdown::encode_dest;
 
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 const FOLDER: &str = "assets";

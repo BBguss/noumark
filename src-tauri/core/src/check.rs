@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::fsutil::decode_text;
 use crate::index::{split_wiki, Pages};
-use crate::links::{self, fold_anchor, locate, target_of, Kind, Link, Target};
+use crate::markdown::{self, fold_anchor, locate, target_of, Kind, Link, Target};
 use crate::walk::{self, is_markdown, Stop};
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,10 +81,10 @@ impl<'a> Checker<'a> {
 
     /// Checks one document. `source` can be newer than the file on disk.
     pub fn check(&mut self, path: &Path, source: &str) -> Report {
-        let starts = links::line_starts(source);
-        let own = links::anchors(source);
+        let starts = markdown::line_starts(source);
+        let own = markdown::anchors(source);
         let mut report = Report::default();
-        for link in links::scan(source) {
+        for link in markdown::scan(source) {
             let reason = match self.verdict(path, &link, &own) {
                 Verdict::External => {
                     report.external += 1;
@@ -166,7 +166,7 @@ impl<'a> Checker<'a> {
             fs::read(path)
                 .ok()
                 .and_then(|b| decode_text(&b))
-                .map(|s| links::anchors(&s))
+                .map(|s| markdown::anchors(&s))
                 .unwrap_or_default()
         })
     }

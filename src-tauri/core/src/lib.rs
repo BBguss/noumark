@@ -12,7 +12,7 @@ pub mod fsutil;
 pub mod history;
 pub mod index;
 pub mod jobs;
-pub mod links;
+pub mod markdown;
 pub mod search;
 pub mod walk;
 
