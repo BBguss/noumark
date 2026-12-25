@@ -10,7 +10,7 @@ import { moveOffsets } from './lines.js';
 import { dirname } from './paths.js';
 import { prefs } from './prefs.js';
 import { renderDoc } from './render.js';
-import { current, isOpen, state, sourceLines } from './state.js';
+import { current, isOpen, setSource, state, sourceLines } from './state.js';
 import { t } from './strings.js';
 
 function autosize(ta) {
@@ -158,7 +158,7 @@ export function commitSource(next, { flash = false } = {}) {
   if (next === state.source) return;
   if (state.mode === 'edit') changeSourceInPlace(next);
   else remember(state.source);
-  state.source = next;
+  setSource(next);
   scheduleSave(true);
   renderDoc({ flash });
 }
@@ -183,7 +183,7 @@ function stepHistory(from, to, nothing) {
   const prev = from.pop();
   if (prev === undefined) return toast(t(nothing));
   to.push(state.source);
-  state.source = prev;
+  setSource(prev);
   scheduleSave(true);
   renderDoc({ flash: true });
 }

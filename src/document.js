@@ -141,6 +141,7 @@ export function fromDisk(file) {
   const { text, eols } = splitEol(file.text);
   return {
     source: text,
+    emptied: false,
     lastWritten: text,
     eols,
     encoding: file.encoding,
@@ -153,7 +154,8 @@ export function fromDisk(file) {
 
 /** Makes `file` the known version on disk, and `source` the text to go on with. */
 function takeOver(doc, file, source) {
-  Object.assign(doc, fromDisk(file), source === undefined ? {} : { source });
+  const { emptied } = doc;
+  Object.assign(doc, fromDisk(file), source === undefined ? {} : { source, emptied });
   if (doc === current()) sourceEl.readOnly = !!file.readOnly;
 }
 
@@ -330,7 +332,7 @@ async function leaveNew(doc) {
 
 function discard(doc) {
   clearTimeout(doc.saveTimer);
-  Object.assign(doc, { source: doc.lastWritten, saveError: null, paused: false });
+  Object.assign(doc, { source: doc.lastWritten, emptied: false, saveError: null, paused: false });
   draw(doc);
   setSaveState('', doc);
   return true;
@@ -344,6 +346,12 @@ function pause(doc) {
 }
 
 async function write(doc) {
+  if (doc.lastWritten.trim() && !doc.source.trim()) {
+    // A file only loses its text when the user removed it, here and now. Even
+    // then the text goes to the version history first.
+    if (!doc.emptied) return resolveEmpty(doc);
+    await keepVersion(doc.path, doc.lastWritten);
+  }
   const { path, source, lastWritten, encoding, stamp } = doc;
   const { raw, eols } = joinEol(source, lastWritten, doc.eols);
   let result;
@@ -442,6 +450,18 @@ async function resolveConflict(doc, disk) {
   if (doc.mode === 'edit') doc.steps = addStep(noSteps(), mine, doc.source);
   setSaveState(disk.readOnly ? 'readonly' : '', doc);
   return true;
+}
+
+async function resolveEmpty(doc) {
+  const choice = await ask({
+    title: t('empty.title', { name: basename(doc.path) }),
+    text: t('empty.text'),
+    buttons: [['discard', t('empty.discard')], ['save', t('empty.save')]],
+  });
+  if (choice === 'discard') return discard(doc);
+  if (choice === null) return pause(doc);
+  doc.emptied = true;
+  return write(doc);
 }
 
 async function resolveMissing(doc) {

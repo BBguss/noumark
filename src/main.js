@@ -22,7 +22,7 @@ import { checkRecent, initRecent, paintRecent, toggleRecent } from './recent.js'
 import { renderDoc, fitWide, previewDelay } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
 import { initSide, searchSide } from './sidebar.js';
-import { isOpen, state } from './state.js';
+import { isOpen, setSource, state } from './state.js';
 import { t } from './strings.js';
 import { fitTabs } from './tabbar.js';
 import { closeTab, newFile, reopenTab, settleAll, start, stepTab } from './tabs.js';
@@ -91,7 +91,7 @@ docEl.addEventListener('dblclick', (e) => {
 
 let previewTimer;
 sourceEl.addEventListener('input', () => {
-  state.source = sourceEl.value;
+  setSource(sourceEl.value);
   scheduleSave();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => renderDoc(), previewDelay());

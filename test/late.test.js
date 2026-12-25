@@ -356,3 +356,59 @@ test('restoring a version keeps the text that is there by then', async () => {
   await until(() => app.onDisk(A) === 'old\n');
   expect(app.called('history_save').filter((v) => v.manual).map((v) => v.content)).toEqual(['one\n', 'newer\n']);
 });
+
+// ───────── a file never loses its text by itself ─────────
+
+test('a tab that is empty for another reason than the user asks before its file is emptied', async () => {
+  const view = { stamp: 'stamp of "one\\n"' };
+  const last = () =>
+    boot({
+      open: undefined,
+      drafts: [{ id: 'd1', title: 'a.md', path: A, eol: '\n', content: '' }],
+      prefs: { session: { v: 1, active: 0, docs: [{ path: A, title: 'a.md', untitled: null, draft: 'd1', view }] } },
+    });
+  let app = await last();
+  await answer(app, 'discard');
+  await until(() => app.$('#source').value === 'one\n');
+  await tick(AUTOSAVE);
+  expect(app.onDisk(A)).toBe('one\n');
+  expect(app.called('save_document')).toEqual([]);
+
+  app = await last();
+  await until(() => !app.$('#ask').hidden, 'a question');
+  app.key('Escape'); // decide later
+  await tick(AUTOSAVE);
+  expect(app.onDisk(A)).toBe('one\n');
+  expect(app.$('#save-state').dataset.state).toBe('paused');
+  app.key('s', { ctrlKey: true });
+  await answer(app, 'save');
+  await until(() => app.onDisk(A) === '');
+  expect(app.called('history_save')[0]).toMatchObject({ path: A, content: 'one\n', manual: true });
+});
+
+test('a file that the user empties keeps its text as a version first', async () => {
+  const app = await boot();
+  app.key('e', { ctrlKey: true });
+  const kept = app.later('history_save');
+  app.type(app.$('#source'), '');
+  await app.asked(kept);
+  expect(app.called('history_save')).toMatchObject([{ path: A, content: 'one\n', manual: true }]);
+  await tick(30);
+  expect(app.onDisk(A)).toBe('one\n');
+  kept.give();
+  await until(() => app.onDisk(A) === '');
+  expect(app.$('#ask').hidden).toBe(true);
+});
+
+test('a block edit or an undo that leaves nothing counts as emptied by the user', async () => {
+  const app = await boot();
+  app.$('#doc p').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  app.type(app.$('.block-editor textarea'), '');
+  app.key('Enter', { ctrlKey: true }, app.$('.block-editor textarea'));
+  await until(() => app.onDisk(A).trim() === '');
+  app.key('z', { ctrlKey: true });
+  await until(() => app.onDisk(A) === 'one\n');
+  app.key('y', { ctrlKey: true });
+  await until(() => app.onDisk(A).trim() === '');
+  expect(app.$('#ask').hidden).toBe(true);
+});

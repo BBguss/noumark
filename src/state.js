@@ -13,6 +13,7 @@ export const newDocument = () => ({
   untitled: null, // the number in "Untitled 1", for a document without a file
   draft: null, // id of the draft that keeps text safe while it isn't in the file
   source: '',
+  emptied: false, // whether the user removed all text, see write()
   // The version on disk that this app last read or wrote: its text, line
   // endings (see splitEol), encoding and stamp, and why it can't be written.
   lastWritten: '',
@@ -62,5 +63,11 @@ for (const key of Object.keys(doc)) {
 
 /** Whether the tab shows a document, and not the start screen. */
 export const isOpen = (d = doc) => !!d.path || d.untitled !== null;
+
+/** Changes the text on behalf of the user. */
+export function setSource(next) {
+  doc.source = next;
+  doc.emptied = !next.trim();
+}
 
 export const sourceLines = () => state.source.split('\n');
