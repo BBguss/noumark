@@ -352,11 +352,12 @@ function pause(doc) {
 }
 
 async function write(doc) {
-  if (doc.lastWritten.trim() && !doc.source.trim()) {
+  if (doc.lastWritten.trim() && !doc.source.trim() && doc.letGo !== doc.lastWritten) {
     // A file only loses its text when the user removed it, here and now. Even
-    // then the text goes to the version history first.
-    if (!doc.emptied) return resolveEmpty(doc);
-    await keepVersion(doc.path, doc.lastWritten);
+    // then the text goes to the version history first, if that is in use.
+    const { text, off } = await keepVersion(doc.path, doc.lastWritten);
+    const kept = text || off;
+    if (!doc.source.trim() && !(doc.emptied && kept)) return resolveEmpty(doc, kept);
   }
   const { path, source, lastWritten, encoding, stamp } = doc;
   const { raw, eols } = joinEol(source, lastWritten, doc.eols);
@@ -377,7 +378,7 @@ async function write(doc) {
   if (result.status === 'conflict') return resolveConflict(doc, result.disk);
   if (result.status === 'missing') return resolveMissing(doc);
   if (result.status === 'unencodable') return resolveCharacter(doc, result.character);
-  Object.assign(doc, { lastWritten: source, eols, stamp: result.stamp });
+  Object.assign(doc, { lastWritten: source, eols, stamp: result.stamp, letGo: null });
   setSaveState(isDirty(doc) ? 'editing' : 'saved', doc);
   refreshSide(1500);
   return true;
@@ -468,15 +469,15 @@ async function resolveConflict(doc, disk) {
   return true;
 }
 
-async function resolveEmpty(doc) {
+async function resolveEmpty(doc, kept) {
   const choice = await ask({
     title: t('empty.title', { name: basename(doc.path) }),
-    text: t('empty.text'),
+    text: [!doc.emptied && t('empty.text'), !kept && t('empty.unkept')].filter(Boolean).join(' '),
     buttons: [['discard', t('empty.discard')], ['save', t('empty.save')]],
   });
   if (choice === 'discard') return discard(doc);
   if (choice === null) return pause(doc);
-  doc.emptied = true;
+  Object.assign(doc, { emptied: true, letGo: doc.lastWritten });
   return write(doc);
 }
 

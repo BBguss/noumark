@@ -85,7 +85,7 @@ Press <kbd>Ctrl</kbd>+<kbd>.</kbd> to hide the side panels and title bar control
 
 ## Editing
 
-Noumark saves automatically, and the file keeps its encoding and line endings. If a save fails, for example because another program locks the file, the status bar says *Save failed*, your text stays open and Noumark tries again. The file keeps its old content. When you delete all of the text, the last version is kept in the [version history](#version-history) before the empty file is saved. If Noumark could store the new text next to it or in its own folder, the message says where.
+Noumark saves automatically, and the file keeps its encoding and line endings. If a save fails, for example because another program locks the file, the status bar says *Save failed*, your text stays open and Noumark tries again. The file keeps its old content. When you delete all of the text, the last version goes into the [version history](#version-history) before the empty file is saved, unless the history is switched off. If it can't be kept there, for example because it is larger than 5 MB, Noumark asks first. If Noumark could store the new text next to it or in its own folder, the message says where.
 
 If another program changes the file while you edit it, Noumark merges both sets of changes. When both changed the same lines, it asks what to do: keep yours, use the version on disk, or save yours as a copy. It can show the differences, and says whether the text you don't choose stays in the [version history](#version-history). <kbd>Esc</kbd> postpones the decision; nothing is written until you press <kbd>Ctrl</kbd>+<kbd>S</kbd> and choose.
 

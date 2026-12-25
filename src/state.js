@@ -14,6 +14,7 @@ export const newDocument = () => ({
   draft: null, // id of the draft that keeps text safe while it isn't in the file
   source: '',
   emptied: false, // whether the user removed all text, see write()
+  letGo: null, // the text of the file, once the user agreed to lose it
   // The version on disk that this app last read or wrote: its text, line
   // endings (see splitEol), encoding and stamp, and why it can't be written.
   lastWritten: '',

@@ -10,12 +10,12 @@ import { current } from './state.js';
 /**
  * Stores `text` as a version of its own before a big change, and `before`, the
  * text of the file. Tells which of them are in the history now: it can be
- * switched off or fail, and it takes no large texts.
- * @returns {Promise<{text: boolean, before: boolean}>}
+ * switched off (`off`) or fail, and it takes no large texts.
+ * @returns {Promise<{text: boolean, before: boolean, off: boolean}>}
  */
 export async function keepVersion(path, text, before = null) {
   const done = await history.save(path, text, before, true).catch((e) => console.error(e));
-  return { text: done?.text === 'kept', before: done?.before === 'kept' };
+  return { text: done?.text === 'kept', before: done?.before === 'kept', off: done?.text === 'off' };
 }
 
 let view = null;

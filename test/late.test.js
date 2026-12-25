@@ -594,6 +594,54 @@ test('a file that the user empties keeps its text as a version first', async () 
   expect(app.$('#ask').hidden).toBe(true);
 });
 
+test('and the user is asked when that text cannot be kept', async () => {
+  const empty = async (history_save) => {
+    const app = await boot({ commands: { history_save } });
+    app.key('e', { ctrlKey: true });
+    app.type(app.$('#source'), '');
+    return app;
+  };
+  for (const [name, fails] of [
+    ['no place left', () => Promise.reject('disk full')],
+    ['too large', () => ({ text: 'tooLarge', before: null })],
+  ]) {
+    let app = await empty(fails);
+    await answer(app, 'discard');
+    expect(app.$('#ask-text').textContent, name).toContain('version history');
+    expect(app.$('#ask-text').textContent, name).not.toContain('you did not delete it');
+    await until(() => app.$('#source').value === 'one\n');
+    await tick(AUTOSAVE);
+    expect(app.onDisk(A), name).toBe('one\n');
+
+    app = await empty(fails);
+    await answer(app, 'save');
+    await until(() => app.onDisk(A) === '');
+    await tick(30);
+    expect(app.$('#ask').hidden, name).toBe(true);
+  }
+  // That is what the user wanted.
+  const app = await empty(() => ({ text: 'off', before: null }));
+  await until(() => app.onDisk(A) === '');
+  expect(app.$('#ask').hidden).toBe(true);
+});
+
+test('a save that fails after that question does not ask it again', async () => {
+  let writes = 0;
+  const app = await boot({
+    commands: {
+      history_save: () => Promise.reject('disk full'),
+      save_document: () => (writes++, Promise.reject('in use')),
+    },
+  });
+  app.key('e', { ctrlKey: true });
+  app.type(app.$('#source'), '');
+  await answer(app, 'save');
+  await until(() => writes === 1);
+  app.key('s', { ctrlKey: true });
+  await until(() => writes === 2);
+  expect(app.$('#ask').hidden).toBe(true);
+});
+
 test('a block edit or an undo that leaves nothing counts as emptied by the user', async () => {
   const app = await boot();
   app.$('#doc p').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
