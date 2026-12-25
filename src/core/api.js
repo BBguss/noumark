@@ -27,6 +27,9 @@ export const history = {
 
 export const files = {
   create: (dir, name, content = '') => invoke('create_file', { dir, name, content }),
+  createFolder: (dir, name) => invoke('create_folder', { dir, name }),
+  /** For each path whether the file no longer exists. */
+  missing: (paths) => invoke('missing_files', { paths }),
   /** { path, links: [{ path, rel, links }] }: the new path and who links to the file. */
   previewRename: (root, path, name) => invoke('rename_preview', { root, path, name }),
   /** `updateLinks` rewrites other files, so ask the user first. */

@@ -42,6 +42,7 @@ export const state = {
   truncated: false,
   root: null,
   openDirs: new Set(),
+  newDirs: new Set(), // folders made here that hold no Markdown file yet
 };
 
 /** Whether the tab shows a document, and not the start screen. */

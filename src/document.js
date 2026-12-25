@@ -16,6 +16,7 @@ import { showMode } from './layout.js';
 import { joinEol, merge3, splitEol } from './lines.js';
 import { updateNav, scrollToId } from './navigation.js';
 import { basename } from './paths.js';
+import { paintRecent } from './recent.js';
 import { renderDoc } from './render.js';
 import { isOpen, newDocument, state } from './state.js';
 import { t } from './strings.js';
@@ -94,16 +95,23 @@ export function present({ scroll = 0, hash } = {}) {
     if (hash) scrollToId(hash, false);
   });
 
-  const name = isOpen() ? tabName(state) : '';
-  $('#st-path').textContent = path ?? '';
-  win.setTitle(name ? `${name} — Noumark` : 'Noumark').catch(() => {});
+  showName();
   showSaveState();
   updateNav();
   if (isDirty() && !state.paused) scheduleSave();
   if (!path) return renderTree();
   touchRecent(path);
-  invoke('watch_file', { path }).catch(() => {});
+  paintRecent();
   loadTree(path);
+}
+
+/** Shows where the open file is, and watches that place. */
+export function showName() {
+  const { path } = state;
+  const name = isOpen() ? tabName(state) : '';
+  $('#st-path').textContent = path ?? '';
+  win.setTitle(name ? `${name} — Noumark` : 'Noumark').catch(() => {});
+  if (path) invoke('watch_file', { path }).catch(() => {});
 }
 
 /** The document fields that describe the version on disk. */
@@ -205,6 +213,14 @@ export function saveNow() {
   if (state.blockEdit) commitBlockEdit();
   if (state.path) return flushSave();
   return isOpen() && saveAs();
+}
+
+/** Does `work` while nothing is saved, for example because the file moves. */
+export async function whileNotSaving(work) {
+  while (saving) await saving;
+  const done = work();
+  saving = done.then(() => {}, () => {}).then(() => (saving = null));
+  return done.finally(() => isDirty() && scheduleSave());
 }
 
 /** Whether text of the open document would still reach its file by itself. */

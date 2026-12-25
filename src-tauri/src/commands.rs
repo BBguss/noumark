@@ -246,6 +246,26 @@ pub async fn create_file(
     .await
 }
 
+#[tauri::command]
+pub async fn create_folder(app: AppHandle, dir: String, name: String) -> Res<String> {
+    run(app, move |_| {
+        files::create_folder(Path::new(&dir), &name).map(text)
+    })
+    .await
+}
+
+/// For the list of recent files: which of them no longer exist.
+#[tauri::command]
+pub async fn missing_files(app: AppHandle, paths: Vec<String>) -> Res<Vec<bool>> {
+    run(app, move |_| {
+        Ok(paths
+            .iter()
+            .map(|p| files::is_missing(Path::new(p)))
+            .collect())
+    })
+    .await
+}
+
 #[derive(Serialize)]
 pub struct RenamePreview {
     path: String,

@@ -1,21 +1,25 @@
 // The command palette: files, headings and commands.
 
 import { invoke } from '@tauri-apps/api/core';
+import { pathKey, samePath } from './core/documents.js';
 import { loadRecents } from './core/recents.js';
 import { openFile, reloadFromDisk } from './document.js';
 import { $, borrowFocus, escapeHtml } from './dom.js';
 import { copyPath, pickFile, reveal, saveAs } from './files.js';
+import { startRename, trashFile } from './fileops.js';
 import { openFind } from './find.js';
 import { icon } from './icons.js';
 import { setMode, setZoom, setWidth, cycleWidth, stepWidth, cycleTheme, setPref, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { scrollToId } from './navigation.js';
-import { MD_RE, basename } from './paths.js';
+import { MD_RE, basename, dirname } from './paths.js';
 import { prefs } from './prefs.js';
+import { isMissing } from './recent.js';
 import { openSettings } from './settings.js';
 import { state } from './state.js';
 import { t, LANGS } from './strings.js';
 import { closeTab, newFile, newTab, reopenTab } from './tabs.js';
 import { LIGHT, DARK, ACCENTS, FONTS, WIDTHS } from './theme.js';
+import { shortTime } from './time.js';
 import { refreshTree } from './tree.js';
 
 // Built on every use, so titles follow the language.
@@ -23,6 +27,8 @@ const commands = () => [
   { title: t('file.new'), key: 'Ctrl N', icon: 'fileNew', run: newFile },
   { title: t('cmd.open'), key: 'Ctrl O', icon: 'open', run: pickFile },
   { title: t('file.saveAs'), key: 'Ctrl Shift S', icon: 'saveAs', run: saveAs },
+  { title: t('file.rename'), icon: 'edit', run: () => state.path && startRename(state.path) },
+  { title: t('file.trash'), icon: 'trash', run: () => state.path && trashFile(state.path) },
   { title: t('tab.new'), icon: 'plus', run: newTab },
   { title: t('tab.close'), key: 'Ctrl W', icon: 'x', run: () => closeTab() },
   { title: t('tab.reopen'), key: 'Ctrl Shift T', icon: 'back', run: reopenTab },
@@ -91,27 +97,41 @@ function paletteItems(raw) {
       run: () => scrollToId(h.id),
     }));
   }
-  const recent = loadRecents().map((r) => r.path);
-  const files = state.files.length ? state.files : recent.map((p) => ({ path: p, rel: p }));
-  const ordered = q ? files : [...files].sort((a, b) => {
-    const ra = recent.indexOf(a.path);
-    const rb = recent.indexOf(b.path);
-    return (ra < 0 ? 999 : ra) - (rb < 0 ? 999 : rb);
-  });
-  const items = rank(ordered, q, (f) => f.rel).map((f) => ({
-    icon: 'file',
-    title: basename(f.rel).replace(MD_RE, ''),
-    sub: f.rel,
-    run: () => openFile(f.path),
-  }));
+  // Recent files come first; the file that is open is not worth a jump.
+  const known = loadRecents().filter((r) => !samePath(r.path, state.path));
+  const recent = rank(known.filter((r) => !isMissing(r.path)).sort((a, b) => b.time - a.time), q, (r) => basename(r.path)).slice(0, q ? 5 : 60);
+  const shown = new Set([...recent.map((r) => r.path), state.path].filter(Boolean).map(pathKey));
+  const items = [
+    ...section(
+      t('recent.title'),
+      recent.map((r) => ({
+        icon: r.pinned ? 'pin' : 'file',
+        title: basename(r.path).replace(MD_RE, ''),
+        sub: [basename(dirname(r.path)), shortTime(r.time)].filter(Boolean).join(', '),
+        run: () => openFile(r.path),
+      })),
+    ),
+    ...section(
+      t('files.all'),
+      rank(state.files.filter((f) => !shown.has(pathKey(f.path))), q, (f) => f.rel).map((f) => ({
+        icon: 'file',
+        title: basename(f.rel).replace(MD_RE, ''),
+        sub: f.rel,
+        run: () => openFile(f.path),
+      })),
+    ),
+  ];
   if (q) {
     items.push(
-      ...rank(state.toc, q, (h) => h.text).slice(0, 8).map((h) => ({ icon: 'hash', title: h.text, sub: t('palette.heading'), run: () => scrollToId(h.id) })),
-      ...rank(commands(), q, (c) => c.title).slice(0, 5).map((c) => ({ icon: c.icon, title: c.title, key: c.key, sub: t('palette.command'), run: c.run })),
+      ...section(t('outline.title'), rank(state.toc, q, (h) => h.text).slice(0, 8).map((h) => ({ icon: 'hash', title: h.text, sub: t('palette.heading'), run: () => scrollToId(h.id) }))),
+      ...section(t('palette.title'), rank(commands(), q, (c) => c.title).slice(0, 5).map((c) => ({ icon: c.icon, title: c.title, key: c.key, sub: t('palette.command'), run: c.run }))),
     );
   }
   return items;
 }
+
+/** The first item of a group carries its heading. */
+const section = (head, items) => items.map((it, i) => (i ? it : { ...it, head }));
 
 let leave;
 export function openPalette(prefix = '') {
@@ -146,7 +166,7 @@ export function drawPalette() {
   list.innerHTML = palette.items
     .map(
       (it, i) =>
-        `<div class="pal-item${i === palette.idx ? ' active' : ''}" id="pal-${i}" role="option" aria-selected="${i === palette.idx}" data-i="${i}">${icon(it.icon, 16)}` +
+        `${it.head ? `<div class="pal-head" role="presentation">${escapeHtml(it.head)}</div>` : ''}<div class="pal-item${i === palette.idx ? ' active' : ''}" id="pal-${i}" role="option" aria-selected="${i === palette.idx}" data-i="${i}">${icon(it.icon, 16)}` +
         `<span class="pal-title">${escapeHtml(it.title)}</span>` +
         `${it.sub ? `<span class="pal-sub">${escapeHtml(it.sub)}</span>` : ''}` +
         `${it.key ? `<kbd>${escapeHtml(it.key)}</kbd>` : ''}</div>`,

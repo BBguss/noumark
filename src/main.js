@@ -6,6 +6,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { openFile, saveNow, scheduleSave, reloadFromDisk } from './document.js';
 import { win, $, app, docEl, focusDocument, scroller, sourceEl, toast } from './dom.js';
 import { startBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
+import { initFileMenus } from './fileops.js';
 import { openFiles, pickFile, saveAs } from './files.js';
 import { openFind, closeFind, runFind, stepFind } from './find.js';
 import { hydrateIcons } from './icons.js';
@@ -15,13 +16,14 @@ import { onScroll } from './outline.js';
 import { palette, openPalette, closePalette, updatePalette, drawPalette, runPaletteItem } from './palette.js';
 import { MD_RE } from './paths.js';
 import { prefs } from './prefs.js';
+import { checkRecent, initRecent, paintRecent, toggleRecent } from './recent.js';
 import { renderDoc, fitWide, previewDelay } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
 import { isOpen, state } from './state.js';
 import { t } from './strings.js';
 import { fitTabs } from './tabbar.js';
 import { closeTab, newFile, reopenTab, settleAll, start, stepTab } from './tabs.js';
-import { refreshTree, renderTree, toggleDir, treeKey } from './tree.js';
+import { initNaming, refreshTree, renderTree, toggleAll, toggleDir, treeKey } from './tree.js';
 import { showWelcome } from './welcome.js';
 import './style.css';
 
@@ -32,8 +34,6 @@ docEl.addEventListener('click', (e) => {
   if (app.classList.contains('welcome')) {
     const act = e.target.closest('[data-act]');
     if (act) return { open: pickFile, new: newFile, default: () => invoke('open_external', { target: 'ms-settings:defaultapps' }) }[act.dataset.act]();
-    const recent = e.target.closest('.recent-item');
-    if (recent) return openFile(recent.dataset.path, { newTab: e.ctrlKey });
     return;
   }
 
@@ -135,6 +135,9 @@ $('#tree').addEventListener('auxclick', (e) => {
 });
 
 $('#tree').addEventListener('keydown', treeKey);
+
+$('#all-files').addEventListener('click', () => toggleAll());
+$('#recent-head').addEventListener('click', toggleRecent);
 
 $('#side-filter').addEventListener('input', renderTree);
 $('#btn-sidebar').addEventListener('click', toggleSidebar);
@@ -260,7 +263,11 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-addEventListener('focus', () => refreshTree());
+addEventListener('focus', () => {
+  refreshTree();
+  paintRecent(); // "5 min" is out of date
+  checkRecent();
+});
 
 document.addEventListener('mouseup', (e) => {
   if (e.button === 3) goBack();
@@ -289,6 +296,10 @@ async function init() {
   hydrateIcons();
   applyLayout();
   applyTheme();
+  initRecent();
+  initNaming();
+  initFileMenus();
+  paintRecent();
   initResizer($('#rz-side'), 'sideW', 1, 180, 520);
   initResizer($('#rz-toc'), 'tocW', -1, 160, 440);
   new ResizeObserver(() => fitWide()).observe(scroller);
@@ -312,6 +323,7 @@ async function init() {
     });
 
     await start(await invoke('take_pending'));
+    checkRecent();
   } catch (e) {
     console.error(e);
     if (!isOpen()) showWelcome();

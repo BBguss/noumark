@@ -7,8 +7,9 @@
 import { saveAs, copyPath, pickFile, reveal } from './files.js';
 import { $, escapeHtml, win } from './dom.js';
 import { icon } from './icons.js';
-import { openMenu } from './menu.js';
+import { onContextMenu, openMenu } from './menu.js';
 import { MD_RE, basename, dirname } from './paths.js';
+import { pinItem } from './recent.js';
 import { openSettings } from './settings.js';
 import { state } from './state.js';
 import { t } from './strings.js';
@@ -90,17 +91,9 @@ strip.addEventListener('keydown', async (e) => {
   } else if (e.key === 'Delete') {
     e.preventDefault();
     closeTab(id);
-  } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
-    e.preventDefault();
-    openMenu(tabMenu(id), { opener: e.target });
   }
 });
-strip.addEventListener('contextmenu', (e) => {
-  const id = tabId(e);
-  if (!id) return;
-  e.preventDefault();
-  openMenu(tabMenu(id), { x: e.clientX, y: e.clientY });
-});
+onContextMenu(strip, '.tab', (tab) => tabMenu(Number(tab.dataset.tab)));
 strip.addEventListener('wheel', (e) => !e.ctrlKey && (strip.scrollLeft += e.deltaY || e.deltaX), { passive: true });
 
 $('#btn-new-tab').addEventListener('click', newTab);
@@ -125,7 +118,7 @@ function tabMenu(id) {
   ];
   if (tab.path || tab.untitled !== null) items.push('|', { icon: 'saveAs', label: t('file.saveAs'), run: async () => (await showTab(id)) === 'opened' && saveAs() });
   if (tab.path) {
-    items.push({ icon: 'folder', label: t('file.reveal'), run: () => reveal(tab.path) }, { icon: 'copy', label: t('file.copyPath'), run: () => copyPath(tab.path) });
+    items.push(pinItem(tab.path), { icon: 'folder', label: t('file.reveal'), run: () => reveal(tab.path) }, { icon: 'copy', label: t('file.copyPath'), run: () => copyPath(tab.path) });
   }
   return items;
 }

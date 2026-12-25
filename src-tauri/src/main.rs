@@ -391,6 +391,8 @@ fn main() {
             commands::backlinks,
             commands::resolve_wiki,
             commands::create_file,
+            commands::create_folder,
+            commands::missing_files,
             commands::rename_preview,
             commands::rename_file,
             commands::trash_file,

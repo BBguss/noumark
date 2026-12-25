@@ -44,10 +44,20 @@
             <span data-icon="folder" data-size="15"></span>
             <span id="root-name">No folder</span>
           </div>
-          <div class="side-filter">
-            <input id="side-filter" data-i18n-placeholder="files.filter" placeholder="Filter files" spellcheck="false" />
-          </div>
-          <div id="tree" role="tree" data-i18n-label="files.title"></div>
+          <section id="side-files" class="side-panel">
+            <div class="side-filter">
+              <input id="side-filter" data-i18n-placeholder="files.filter" data-i18n-label="files.filter" placeholder="Filter files" spellcheck="false" />
+            </div>
+            <div class="side-list">
+              <div class="side-row">
+                <button class="side-group" id="recent-head" aria-controls="recents" aria-expanded="true"><span data-icon="chevron" data-size="12"></span><span data-i18n="recent.title">Recent</span></button>
+                <span id="recent-clear"></span>
+              </div>
+              <div id="recents"></div>
+              <button class="side-group" id="all-files" aria-controls="tree" aria-expanded="true"><span data-icon="chevron" data-size="12"></span><span data-i18n="files.all">All files</span></button>
+              <div id="tree" role="tree" data-i18n-label="files.title"></div>
+            </div>
+          </section>
           <div class="resizer" id="rz-side" data-i18n-title="bar.resizer" title="Drag to resize · double-click to reset"></div>
         </aside>
 

@@ -23,6 +23,9 @@ export async function pickFile() {
   await openFiles([picked ?? []].flat());
 }
 
+/** Asks for one file. Resolves to its path, or null. */
+export const pickOne = (dir) => openDialog({ defaultPath: dir, filters: [MARKDOWN(), { name: t('open.all'), extensions: ['*'] }] });
+
 /** Opens one file in the tab on screen, and several in a tab each. */
 export async function openFiles(paths, opts = {}) {
   for (const path of paths) await openFile(path, { newTab: paths.length > 1, ...opts });

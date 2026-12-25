@@ -77,6 +77,8 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
   document.documentElement.innerHTML = html.replace(/^[\s\S]*?<html[^>]*>|<\/html>[\s\S]*$/g, '').replace(/<script[^>]*><\/script>/, '');
 
   const disk = new Map(Object.entries(files));
+  const folders = new Set();
+  const renamed = (p, name) => p.replace(/[^\\]*$/, name);
   const drafts = new Map(kept.map((d) => [d.id, d]));
   const calls = [];
   const callbacks = new Map();
@@ -117,6 +119,27 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
     open_path: () => null,
     reveal: () => null,
     rebase_links: ({ source }) => ({ source, links: 0 }),
+    missing_files: ({ paths }) => paths.map((p) => !disk.has(p) && !folders.has(p)),
+    create_file({ dir, name, content }) {
+      const p = `${dir}\\${/\.\w+$/.test(name) ? name : `${name}.md`}`;
+      if (disk.has(p)) throw 'exists';
+      disk.set(p, content);
+      return p;
+    },
+    create_folder({ dir, name }) {
+      folders.add(`${dir}\\${name}`);
+      return `${dir}\\${name}`;
+    },
+    rename_preview: ({ path: p, name }) => {
+      if (disk.has(renamed(p, name))) throw 'exists';
+      return { path: renamed(p, name), links: [] };
+    },
+    rename_file({ path: p, name }) {
+      disk.set(renamed(p, name), disk.get(p));
+      disk.delete(p);
+      return { path: renamed(p, name), updated: [], failed: [] };
+    },
+    trash_file: ({ path: p }) => disk.delete(p),
     draft_save: ({ draft }) => void drafts.set(draft.id, { ...draft, savedAt: 1 }),
     draft_list: () => [...drafts.values()].map(({ content, ...d }) => ({ ...d, size: content.length, preview: content.slice(0, 80) })),
     draft_load: ({ id }) => {

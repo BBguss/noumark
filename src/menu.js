@@ -51,6 +51,30 @@ export function openMenu(items, { x = 0, y = 0, opener = null, right = false } =
 
 export const menuOpen = () => !!menu;
 
+/**
+ * Gives elements a menu: at the pointer on a right click, and below the
+ * element with the menu key or Shift+F10.
+ * @param {(el: Element) => ?object[]} items  the menu, or null for none here
+ */
+export function onContextMenu(root, selector, items) {
+  root.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest(selector);
+    if (!el || e.target.closest('input')) return;
+    const list = items(el);
+    if (!list) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openMenu(list, { x: e.clientX, y: e.clientY });
+  });
+  root.addEventListener('keydown', (e) => {
+    const el = e.target.closest(selector);
+    if (el !== e.target || (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openMenu(items(el), { opener: el });
+  });
+}
+
 /** `refocus` gives the focus back to where it was before the menu opened. */
 export function closeMenu(refocus = false) {
   if (!menu) return;

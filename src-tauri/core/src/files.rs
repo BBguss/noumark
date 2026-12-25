@@ -32,6 +32,20 @@ pub fn create(dir: &Path, name: &str, content: &str) -> Result<PathBuf, String> 
     Ok(path)
 }
 
+/// Creates an empty folder and returns its path.
+pub fn create_folder(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = name.trim();
+    check_file_name(name)?;
+    let path = dir.join(name);
+    fs::create_dir(&path).map_err(|e| from_io(&e))?;
+    Ok(path)
+}
+
+/// Whether a file is gone. Not known, for example without access, means no.
+pub fn is_missing(path: &Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
+}
+
 /// The path a file gets when renamed, after checking that it is free.
 pub fn rename_target(path: &Path, new_name: &str) -> Result<PathBuf, String> {
     let name = new_name.trim();
@@ -190,6 +204,25 @@ mod tests {
         assert_eq!(d.read("Notes v1.2.md"), "x");
         assert!(create(d.path(), "../a", "").is_err());
         assert!(create(&d.path().join("none"), "a", "").is_err());
+    }
+
+    #[test]
+    fn new_folders_never_replace_anything_or_leave_their_place() {
+        let d = TestDir::new();
+        let made = create_folder(d.path(), " plans ").unwrap();
+        assert_eq!(made, d.path().join("plans"));
+        assert!(made.is_dir());
+        assert_eq!(create_folder(d.path(), "plans"), Err(error::EXISTS.into()));
+        for bad in ["", "..", "a/b", "con"] {
+            assert!(create_folder(d.path(), bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn tells_which_files_are_gone() {
+        let d = TestDir::new();
+        assert!(!is_missing(&d.file("a.md", "")));
+        assert!(is_missing(&d.path().join("b.md")));
     }
 
     #[test]

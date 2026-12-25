@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - GitHub callouts: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]`.
 - Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
 - Every save keeps a version of the document on your computer, for up to 30 days and 200 MB.
+- A Recent section in the sidebar and on the start screen: pinned files on top, the others by day, with actions to pin, remove and clear. Files that are gone are marked and can be looked for. The command palette lists recent files first.
+- The files in the sidebar have a menu: new file, new folder, rename (`F2`) and move to the Recycle Bin (`Del`). When other files link to a renamed file, Noumark offers to update those links.
 
 ### Changed
 

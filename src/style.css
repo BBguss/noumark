@@ -291,7 +291,24 @@ kbd {
   background: var(--hover); border: 1px solid transparent; transition: border-color 0.15s, background 0.15s;
 }
 .side-filter input:focus { border-color: var(--accent); background: var(--surface); }
-#tree { overflow: auto; padding: 2px 8px 16px; flex: 1; }
+.side-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.side-panel[hidden], .side-list > [hidden] { display: none; }
+.side-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 2px 8px 16px; }
+.side-group {
+  display: flex; align-items: center; gap: 5px; width: 100%; height: 28px; margin-top: 6px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; cursor: pointer;
+}
+.side-group:hover { color: var(--text-2); }
+.side-group span { overflow: hidden; text-overflow: ellipsis; }
+.side-group [data-icon] { display: grid; flex: none; }
+.side-group .ico { transition: transform 0.18s var(--ease); }
+.side-group[aria-expanded='true'] .ico { transform: rotate(90deg); }
+.side-row { display: flex; align-items: center; gap: 4px; }
+.side-row .side-group { flex: 1; min-width: 0; margin: 0; }
+.filtering :is(.side-row, #recents, #all-files) { display: none; }
+.side-clear { flex: none; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11.5px; cursor: pointer; transition: background 0.12s, color 0.12s; }
+.side-clear:hover { background: var(--hover); color: var(--text); }
+.side-note { margin: 4px 8px 8px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
 .t-dir, .t-file {
   display: flex; align-items: center; gap: 7px;
   height: 30px; padding-left: calc(8px + var(--depth) * 14px); padding-right: 8px;
@@ -307,6 +324,27 @@ kbd {
 .t-dir:hover, .t-file:hover { background: var(--hover); color: var(--text); }
 .t-file.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .t-file.active .ico { color: var(--accent); }
+.naming, .naming:hover { background: transparent; cursor: default; }
+.naming input {
+  flex: 1; min-width: 0; height: 26px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 6px; outline: 0;
+  background: var(--surface); color: var(--text); font: inherit; font-weight: 400; user-select: text;
+}
+
+/* recent files, in the sidebar and on the start page */
+.rc-day { padding: 7px 8px 3px 29px; font-size: 11px; color: var(--muted); }
+.t-file.rc span { flex: 0 1 auto; min-width: 48px; }
+.t-file.rc em { flex: 1 1 0; min-width: 24px; margin: 0; padding: 0; }
+.rc time { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc.pinned > .ico { color: var(--accent); }
+.rc.gone span { color: var(--muted); }
+.rc-acts { display: none; flex: none; gap: 1px; }
+.rc:is(:hover, :focus-visible, [aria-expanded='true']) .rc-acts { display: flex; }
+.rc:is(:hover, :focus-visible, [aria-expanded='true']) time { display: none; }
+.rc-btn { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.rc .rc-btn .ico { color: inherit; }
+.rc-btn:hover { background: var(--hover); color: var(--text); }
+.rc-more { display: block; height: 26px; margin: 2px 0 4px 21px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--accent-text); font-size: 12px; cursor: pointer; }
+.rc-more:hover { background: var(--hover); }
 
 #outline { padding: 26px 14px 16px 6px; }
 .outline-head { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 0 12px 10px; white-space: nowrap; }
@@ -579,6 +617,7 @@ kbd {
   height: 40px; padding: 0 12px; border-radius: 9px; cursor: pointer; color: var(--text-2);
 }
 .pal-item .ico { color: var(--faint); flex: none; }
+.pal-head { padding: 9px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .pal-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; }
 .pal-sub { margin-left: auto; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; direction: rtl; }
 .pal-item kbd { margin-left: 8px; }
@@ -706,17 +745,21 @@ kbd {
 .btn.primary { border: 0; color: #fff; background: linear-gradient(135deg, var(--accent-fill), color-mix(in srgb, var(--accent-fill) 88%, black)); box-shadow: 0 8px 22px -8px var(--accent-glow); }
 .btn.sm { height: 32px; padding: 0 12px; font-size: 12.5px; gap: 7px; }
 .btn.primary kbd { background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.25); color: #fff; }
-.hero-sub { font-size: 11px !important; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted) !important; border: 0 !important; margin: 44px 0 10px !important; text-align: left; }
+.hero-sub { font-size: 11px !important; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted) !important; border: 0 !important; margin: 0 !important; text-align: left; }
+.hero-row { display: flex; align-items: center; justify-content: space-between; margin: 40px 0 6px; }
 .recent { display: grid; gap: 4px; text-align: left; }
 .recent-item {
   display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px;
   border: 0; border-radius: 9px; background: transparent; cursor: pointer; text-align: left;
-  transition: background 0.12s;
+  color: var(--text-2); transition: background 0.12s;
 }
 .recent-item:hover { background: var(--hover); }
-.recent-item .ico { color: var(--accent); flex: none; }
-.recent-item span { font-weight: 600; color: var(--text); white-space: nowrap; }
-.recent-item em { font-style: normal; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; margin-left: auto; }
+.recent-item .ico { color: var(--faint); flex: none; }
+.recent-item span { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recent-item em { flex: 1 1 0; min-width: 40px; font-style: normal; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recent-item.rc time { font-size: 12px; }
+.recent .rc-day { padding: 8px 12px 0; font-size: 11.5px; }
+.recent .side-note { margin: 0; padding: 4px 0; font-size: 12.5px; }
 .shortcuts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 16px; margin-top: 44px; font-size: 12.5px; color: var(--muted); }
 .shortcuts div { display: flex; align-items: center; gap: 8px; }
 .drop-hint { margin-top: 30px; color: var(--muted); font-size: 12px; }
@@ -806,10 +849,10 @@ input[type='range']::-webkit-slider-thumb {
 
 /* ───────────── keyboard and motion ───────────── */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-:is(#tree, #toc, .side-filter, .win-controls) :focus-visible { outline-offset: -2px; }
+:is(#sidebar, #toc, .recent, .win-controls) :focus-visible { outline-offset: -2px; }
 .toggle input:focus-visible + i, .accent.custom:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The cursor shows where the focus is in these. */
-:is(#source, #scroller, #palette-input, #find-input, .block-editor textarea, .fb-form input):focus-visible { outline: 0; }
+:is(#source, #scroller, #palette-input, #find-input, .block-editor textarea, .fb-form input, #rename):focus-visible { outline: 0; }
 
 /* Closed panels have no width; this keeps the Tab key out of them too. */
 #sidebar, #outline { transition: visibility 0.32s; }

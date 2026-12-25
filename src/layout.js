@@ -7,6 +7,7 @@ import { beginSession, commitBlockEdit, endSession, fmtbar } from './editing.js'
 import { icon } from './icons.js';
 import { onScroll } from './outline.js';
 import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
+import { paintRecent } from './recent.js';
 import { renderDoc, fitWide } from './render.js';
 import { rebuildSettings, syncSettings } from './settings.js';
 import { isOpen, state } from './state.js';
@@ -127,6 +128,7 @@ function applyLanguage() {
   applyTheme();
   rebuildSettings();
   if (state.root) renderTree();
+  paintRecent();
   if (isOpen()) renderDoc();
   else showWelcome();
   paintTabs();
