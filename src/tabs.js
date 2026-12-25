@@ -146,17 +146,14 @@ export function addTab() {
 /** Reads the document of a tab that was not shown since the app started. */
 async function load({ path, untitled, draft, view }) {
   const kept = draft && (await drafts.load(draft).catch(() => null));
-  const file =
-    path &&
-    (await readFile(path).catch((e) => {
-      if (!kept) throw e;
-    }));
+  let problem;
+  const file = path && (await readFile(path).catch((e) => void (problem = e)));
   const doc = { ...newDocument(), path, untitled, scroll: Number(view.scroll) || 0, ...(file && fromDisk(file)) };
-  if (!kept) return doc;
-  if (path && file && doc.source === kept.content) {
-    drafts.discard(draft).catch(() => {});
-    return doc;
-  }
+  // That a file was emptied says nothing about one that changed since or is gone.
+  const useless = path && kept && (file ? doc.source === kept.content || (!kept.content.trim() && file.stamp !== view.stamp) : !kept.content.trim());
+  if (useless) drafts.discard(draft).catch(() => {});
+  if (problem && (!kept || useless)) throw problem;
+  if (!kept || useless) return doc;
   Object.assign(doc, { draft, source: kept.content, mode: 'edit' });
   // The draft was made from the version that is still on disk: just go on.
   if (path && file && file.stamp === view.stamp) return doc;

@@ -86,6 +86,18 @@ test('and also when that is not the file on screen', async () => {
   expect(app.state.source).toBe('# mine\n');
 });
 
+test('an empty draft does not hide a file that changed since', async () => {
+  const last = (stamp, disk = files) => boot({ files: disk, prefs: lastTime([tab(A, { draft: 'd1', view: { stamp } }), tab(B)]), drafts: [draft('d1', ' \n')] });
+  let app = await last('stamp of an older text');
+  expect(app.state).toMatchObject({ path: A, source: '# A\n', draft: null });
+  expect(app.all()).toEqual([A, B]);
+  expect(app.drafts.size).toBe(0);
+  // Nor one that is gone.
+  app = await last('stamp of "# A\\n"', { [B]: '# B\n' });
+  expect(app.all()).toEqual([B]);
+  expect(app.drafts.size).toBe(0);
+});
+
 // ───────── files the app was started with ─────────
 
 test('files that were open last time get no second tab', async () => {
