@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::time::Duration;
 
 use noumark_core::check::{self, Checker, FileReport, Report};
 use noumark_core::drafts::{Draft, DraftInfo, Drafts};
@@ -16,6 +17,7 @@ use noumark_core::history::{self, History, Policy, Version};
 use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
 use noumark_core::jobs::Jobs;
 use noumark_core::paths::percent_decode;
+use noumark_core::probe::Probe;
 use noumark_core::search::{self, FileMatches, Query};
 use noumark_core::{assets, error, fsutil};
 use serde::Serialize;
@@ -30,6 +32,7 @@ pub struct Features {
     history: History,
     drafts: Drafts,
     clean_history: Once,
+    probe: Probe,
 }
 
 impl Features {
@@ -45,6 +48,7 @@ impl Features {
             history: History::new(&dir, Policy::default()),
             drafts: Drafts::new(&dir),
             clean_history: Once::new(),
+            probe: Probe::default(),
         }
     }
 
@@ -242,6 +246,17 @@ pub async fn create_file(
 ) -> Res<String> {
     run(app, move |_| {
         files::create(Path::new(&dir), &name, &content).map(text)
+    })
+    .await
+}
+
+/// Whether each file is still there. Null: no answer in time, or a network
+/// share that no document was opened from.
+#[tauri::command]
+pub async fn paths_exist(app: AppHandle, paths: Vec<String>) -> Res<Vec<Option<bool>>> {
+    let shares = crate::shares(&app);
+    run(app, move |f| {
+        Ok(f.probe.check(&paths, &shares, Duration::from_millis(1500)))
     })
     .await
 }

@@ -4,6 +4,7 @@
 
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { STRINGS, t } from '../strings.js';
+import { renameRecent } from './recents.js';
 
 export function errorText(error) {
   const code = String(error?.message ?? error);
@@ -30,7 +31,11 @@ export const files = {
   /** { path, links: [{ path, rel, links }] }: the new path and who links to the file. */
   previewRename: (root, path, name) => invoke('rename_preview', { root, path, name }),
   /** `updateLinks` rewrites other files, so ask the user first. */
-  rename: (root, path, name, updateLinks = false) => invoke('rename_file', { root, path, name, updateLinks }),
+  async rename(root, path, name, updateLinks = false) {
+    const done = await invoke('rename_file', { root, path, name, updateLinks });
+    renameRecent(path, done.path);
+    return done;
+  },
   /** Resolves to false when the user kept the file. */
   trash: (path) => invoke('trash_file', { path }),
   reveal: (path) => invoke('reveal', { path }),

@@ -33,6 +33,7 @@ test('every error code of the core has a text in both languages', () => {
 });
 
 test('commands get their arguments by name', async () => {
+  answer = () => ({ path: 'C:\\n\\b.md' });
   await drafts.discard('d1');
   await files.rename('C:\\n', 'C:\\n\\a.md', 'b');
   expect(calls.map(({ cmd, args }) => [cmd, args])).toEqual([
