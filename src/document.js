@@ -317,7 +317,7 @@ const leaving = new Map(); // document -> promise of what settle() resolves to
 
 async function leaveUnsaved(doc) {
   const choice = await ask({
-    title: t('leave.title'),
+    title: t('leave.title', { name: tabName(doc) }),
     text: t('save.failed', { error: doc.saveError }),
     buttons: [['retry', t('leave.retry')], ['discard', t('ask.discard')]],
   });
