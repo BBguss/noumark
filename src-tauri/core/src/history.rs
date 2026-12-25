@@ -336,13 +336,25 @@ impl History {
     }
 
     fn move_doc(&self, old: &Path, new: &Path) -> Result<(), String> {
-        let from = self.doc_dir(old);
         if path_key(old) == path_key(new) {
             return Ok(());
         }
-        // Versions of an older file at the new path would mix with these.
-        self.forget(new)?;
-        let to = self.doc_dir(new);
+        let (from, to) = (self.doc_dir(old), self.doc_dir(new));
+        // The versions of an earlier file at the new path join these: they may
+        // be all that is left of it.
+        for (i, v) in Self::versions(&to).into_iter().enumerate() {
+            // The next automatic save must not replace its last version.
+            let kind = match v.kind {
+                Kind::Auto if i == 0 => Kind::Manual,
+                kind => kind,
+            };
+            let mut time = v.time;
+            while from.join(name(time, kind)).exists() {
+                time += 1;
+            }
+            fs::rename(to.join(&v.id), from.join(name(time, kind))).map_err(|e| e.to_string())?;
+        }
+        remove_doc(&to)?;
         fs::rename(&from, &to).map_err(|e| e.to_string())?;
         let doc = Doc {
             v: 1,
@@ -575,13 +587,38 @@ mod tests {
         let h = History::new(d.path(), Policy::default());
         let (a, b) = (Path::new("/n/a.md"), Path::new("/n/b.md"));
         h.save(a, "a", None, Kind::Manual, T).unwrap();
-        h.save(b, "stale", None, Kind::Manual, T).unwrap();
         h.renamed(a, b).unwrap();
         assert!(h.list(a).is_empty());
         assert_eq!(texts(&h, b), [(Kind::Manual, "a".into())]);
         h.renamed(Path::new("/n/none.md"), a).unwrap();
         h.forget(b).unwrap();
         assert!(h.list(b).is_empty());
+    }
+
+    #[test]
+    fn a_rename_keeps_the_history_of_an_earlier_file_with_that_name() {
+        let d = TestDir::new();
+        let h = History::new(d.path(), Policy::default());
+        let (a, b) = (Path::new("/n/a.md"), Path::new("/n/b.md"));
+        h.save(b, "earlier 1", None, Kind::Manual, T).unwrap();
+        h.save(b, "earlier 2", None, Kind::Auto, T + 2).unwrap();
+        h.save(a, "a 1", None, Kind::Manual, T).unwrap();
+        h.save(a, "a 2", None, Kind::Manual, T + 1).unwrap();
+        h.renamed(a, b).unwrap();
+        assert!(h.list(a).is_empty());
+        let all = |p| {
+            let mut all: Vec<_> = texts(&h, p).into_iter().map(|t| t.1).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(all(b), ["a 1", "a 2", "earlier 1", "earlier 2"]);
+        // Also after the next automatic save, which merges with recent ones.
+        auto(&h, b, "a 2", "a 3", T + 3);
+        assert_eq!(
+            all(b),
+            ["a 1", "a 2", "a 2", "a 3", "earlier 1", "earlier 2"]
+        );
+        assert_eq!(fs::read_dir(d.path().join("history")).unwrap().count(), 1);
     }
 
     #[test]
