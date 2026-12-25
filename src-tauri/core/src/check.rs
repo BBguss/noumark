@@ -185,7 +185,7 @@ pub fn check_folder(
     cancel: &AtomicBool,
     on_file: &mut dyn FnMut(FileReport),
 ) -> Summary {
-    let (files, mut stopped) = walk::markdown_files(root, cancel);
+    let (files, mut stopped) = walk::markdown_files(root, Default::default(), cancel);
     let pages = Pages::new(root, &files);
     let mut checker = Checker::new(root, &pages);
     let mut sum = Summary::default();
@@ -220,7 +220,8 @@ mod tests {
     use crate::testdir::TestDir;
 
     fn check(d: &TestDir, rel: &str, src: &str) -> Vec<(Reason, String)> {
-        let (files, _) = walk::markdown_files(d.path(), &AtomicBool::new(false));
+        let go = AtomicBool::new(false);
+        let (files, _) = walk::markdown_files(d.path(), Default::default(), &go);
         let pages = Pages::new(d.path(), &files);
         let mut c = Checker::new(d.path(), &pages);
         let r = c.check(&d.path().join(rel), src);

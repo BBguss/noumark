@@ -241,6 +241,7 @@ async fn workspace_root(path: String) -> String {
 /// The Markdown files of a folder, or nothing if a newer scan was started.
 #[tauri::command]
 async fn list_markdown(app: AppHandle, root: String) -> Option<Scan> {
+    app.state::<commands::Features>().folder_opened(&root);
     let state = app.state::<AppState>();
     let id = state.scan.fetch_add(1, Ordering::Relaxed) + 1;
     scan(Path::new(&root), &Limits::default(), || {

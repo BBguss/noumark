@@ -6,8 +6,7 @@
 //! folder never holds up the window or other commands.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::sync::Once;
 use std::time::Duration;
 
 use noumark_core::check::{self, Checker, FileReport, Report};
@@ -28,7 +27,7 @@ type Res<T> = Result<T, String>;
 
 pub struct Features {
     jobs: Jobs,
-    index: Mutex<LinkIndex>,
+    index: index::Current,
     history: History,
     drafts: Drafts,
     clean_history: Once,
@@ -44,7 +43,7 @@ impl Features {
             .join(identifier);
         Self {
             jobs: Jobs::default(),
-            index: Mutex::default(),
+            index: index::Current::default(),
             history: History::new(&dir, Policy::default()),
             drafts: Drafts::new(&dir),
             clean_history: Once::new(),
@@ -56,11 +55,9 @@ impl Features {
         self.drafts.copies()
     }
 
-    /// The link index, brought up to date with the folder.
-    fn index(&self, root: &str) -> MutexGuard<'_, LinkIndex> {
-        let mut index = self.index.lock().unwrap_or_else(PoisonError::into_inner);
-        index.refresh(Path::new(root), &AtomicBool::new(false));
-        index
+    /// Ends the work on the links of any other folder.
+    pub fn folder_opened(&self, root: &str) {
+        self.index.open(Path::new(root));
     }
 }
 
@@ -211,8 +208,10 @@ pub async fn check_document(
     source: String,
 ) -> Res<Report> {
     run(app, move |f| {
-        let index = f.index(&root);
-        Ok(Checker::new(Path::new(&root), index.pages()).check(Path::new(&path), &source))
+        let root = Path::new(&root);
+        f.index.read(root, |index| {
+            Checker::new(root, index.pages()).check(Path::new(&path), &source)
+        })
     })
     .await
 }
@@ -221,7 +220,11 @@ pub async fn check_document(
 
 #[tauri::command]
 pub async fn backlinks(app: AppHandle, root: String, path: String) -> Res<Vec<Backlink>> {
-    run(app, move |f| Ok(f.index(&root).backlinks(Path::new(&path)))).await
+    run(app, move |f| {
+        f.index
+            .read(Path::new(&root), |index| index.backlinks(Path::new(&path)))
+    })
+    .await
 }
 
 /// The file a `[[page]]` in `from` leads to.
@@ -234,11 +237,11 @@ pub async fn resolve_wiki(
 ) -> Res<Option<String>> {
     run(app, move |f| {
         let (name, _) = index::split_wiki(&page);
-        let index = f.index(&root);
-        Ok(index
-            .pages()
-            .find(Path::new(&from), name)
-            .map(|p| text(p.to_path_buf())))
+        let find = |index: &LinkIndex| {
+            let found = index.pages().find(Path::new(&from), name);
+            found.map(|p| text(p.to_path_buf()))
+        };
+        f.index.read(Path::new(&root), find)
     })
     .await
 }
@@ -295,9 +298,12 @@ pub async fn rename_preview(
 ) -> Res<RenamePreview> {
     run(app, move |f| {
         let path = Path::new(&path);
-        let target = files::rename_target(path, &name, Path::new(&root))?;
+        let root = Path::new(&root);
+        let target = files::rename_target(path, &name, root)?;
         Ok(RenamePreview {
-            links: f.index(&root).links_to_update(path, &target),
+            links: f
+                .index
+                .read(root, |index| index.links_to_update(path, &target))?,
             path: text(target),
         })
     })
@@ -316,27 +322,28 @@ pub async fn rename_file(
     run(app.clone(), move |f| {
         f.history.set_keep(keep);
         let path = Path::new(&path);
-        let index = f.index(&root);
-        let watched = path
-            .is_dir()
-            .then(|| crate::stop_watching(&app, path))
-            .flatten();
-        let now = fsutil::now_ms();
-        let result = files::rename_document(
-            &index,
-            &f.history,
-            &f.copies(),
-            path,
-            &name,
-            update_links,
-            now,
-        );
-        if let Some(doc) = watched {
-            let new = result.as_ref().map_or(path, |r| Path::new(&r.path));
-            let doc = fsutil::moved(&doc, path, new).unwrap_or(doc);
-            let _ = crate::watch(&app, doc);
-        }
-        result
+        f.index.change(Path::new(&root), |index| {
+            let watched = path
+                .is_dir()
+                .then(|| crate::stop_watching(&app, path))
+                .flatten();
+            let now = fsutil::now_ms();
+            let result = files::rename_document(
+                index,
+                &f.history,
+                &f.copies(),
+                path,
+                &name,
+                update_links,
+                now,
+            );
+            if let Some(doc) = watched {
+                let new = result.as_ref().map_or(path, |r| Path::new(&r.path));
+                let doc = fsutil::moved(&doc, path, new).unwrap_or(doc);
+                let _ = crate::watch(&app, doc);
+            }
+            result
+        })?
     })
     .await
 }

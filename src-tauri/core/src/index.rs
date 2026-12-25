@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
@@ -74,7 +75,25 @@ fn page_name(p: &Path) -> String {
     strip_md(&p.file_name().unwrap_or_default().to_string_lossy()).to_lowercase()
 }
 
+/// How much work one refresh may be.
+#[derive(Clone, Copy)]
+struct Limits {
+    walk: walk::Limits,
+    read: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            walk: walk::Limits::default(),
+            read: Duration::from_secs(10),
+        }
+    }
+}
+
+#[derive(Default)]
 struct Entry {
+    /// `None` when the file has to be read again.
     modified: Option<SystemTime>,
     len: u64,
     links: Vec<(Link, String)>,
@@ -85,6 +104,7 @@ struct Entry {
 #[derive(Default)]
 pub struct LinkIndex {
     root: PathBuf,
+    limits: Limits,
     files: BTreeMap<PathBuf, Entry>,
     pages: Pages,
 }
@@ -124,17 +144,22 @@ impl LinkIndex {
         &self.pages
     }
 
+    /// Brings the index up to date. After a limit it goes on with what is
+    /// there, and the next refresh reads files this one had no time for.
     pub fn refresh(&mut self, root: &Path, cancel: &AtomicBool) -> Option<Stop> {
         if self.root != root {
             *self = Self {
                 root: root.to_path_buf(),
+                limits: self.limits,
                 ..Default::default()
             };
         }
-        let (files, stop) = walk::markdown_files(root, cancel);
+        let (files, stop) = walk::markdown_files(root, self.limits.walk, cancel);
         if stop == Some(Stop::Cancelled) {
             return stop;
         }
+        let mut stopped = stop;
+        let started = Instant::now();
         let mut old = std::mem::take(&mut self.files);
         for path in files {
             if cancel.load(Ordering::Relaxed) {
@@ -142,22 +167,31 @@ impl LinkIndex {
                 self.files.append(&mut old);
                 return Some(Stop::Cancelled);
             }
+            let known = old.remove(&path);
+            if started.elapsed() >= self.limits.read {
+                stopped = stopped.or(Some(Stop::TimeLimit));
+                self.files.insert(path, known.unwrap_or_default());
+                continue;
+            }
             let Ok(meta) = fs::metadata(&path) else {
                 continue;
             };
             let (modified, len) = (meta.modified().ok(), meta.len());
-            let entry = match old.remove(&path) {
+            let entry = match known {
                 Some(e) if e.modified == modified && e.len == len && modified.is_some() => e,
-                _ => Entry {
-                    modified,
-                    len,
-                    links: read_links(&path, len),
-                },
+                _ => {
+                    let links = read_links(&path, len);
+                    Entry {
+                        modified: modified.filter(|_| links.is_some() || len > MAX_BYTES),
+                        len,
+                        links: links.unwrap_or_default(),
+                    }
+                }
             };
             self.files.insert(path, entry);
         }
         self.pages = Pages::new(root, self.files.keys());
-        stop
+        stopped
     }
 
     /// Where a link in `from` leads, if it leads to a file.
@@ -246,6 +280,80 @@ impl LinkIndex {
             }
         }
         plan
+    }
+}
+
+/// The index of the folder that is open now, for commands that run at the same
+/// time.
+#[derive(Default)]
+pub struct Current(Mutex<Arc<Folder>>);
+
+/// Requests for one folder wait for each other instead of doing the same work
+/// twice. Nobody waits for the work of another folder.
+#[derive(Default)]
+struct Folder {
+    root: PathBuf,
+    /// Another folder was opened, so nobody needs this one.
+    left: AtomicBool,
+    index: Mutex<Walked>,
+}
+
+#[derive(Default)]
+struct Walked {
+    index: LinkIndex,
+    /// When the last refresh started.
+    at: Option<Instant>,
+}
+
+impl Current {
+    /// Ends the work on any other folder.
+    pub fn open(&self, root: &Path) {
+        self.folder(root);
+    }
+
+    fn folder(&self, root: &Path) -> Arc<Folder> {
+        let mut open = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if open.root != root {
+            open.left.store(true, Ordering::Relaxed);
+            *open = Arc::new(Folder {
+                root: root.to_path_buf(),
+                ..Default::default()
+            });
+        }
+        open.clone()
+    }
+
+    /// Runs `work` with the index, brought up to date.
+    pub fn read<T>(&self, root: &Path, work: impl FnOnce(&LinkIndex) -> T) -> Result<T, String> {
+        let asked = Instant::now();
+        let folder = self.folder(root);
+        let walked = folder.refreshed(asked)?;
+        Ok(work(&walked.index))
+    }
+
+    /// Like `read`, for work that changes files.
+    pub fn change<T>(&self, root: &Path, work: impl FnOnce(&LinkIndex) -> T) -> Result<T, String> {
+        let asked = Instant::now();
+        let folder = self.folder(root);
+        let mut walked = folder.refreshed(asked)?;
+        let result = work(&walked.index);
+        walked.at = None;
+        Ok(result)
+    }
+}
+
+impl Folder {
+    /// The index with everything that was on the disk at the time `asked`.
+    fn refreshed(&self, asked: Instant) -> Result<MutexGuard<'_, Walked>, String> {
+        let mut walked = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        if !walked.at.is_some_and(|at| at >= asked) {
+            let at = Instant::now();
+            if walked.index.refresh(&self.root, &self.left) == Some(Stop::Cancelled) {
+                return Err(error::FOLDER_CHANGED.into());
+            }
+            walked.at = Some(at);
+        }
+        Ok(walked)
     }
 }
 
@@ -366,21 +474,20 @@ impl<'a> Rename<'a> {
     }
 }
 
-fn read_links(path: &Path, len: u64) -> Vec<(Link, String)> {
+/// `None` when the file is too large or can't be read.
+fn read_links(path: &Path, len: u64) -> Option<Vec<(Link, String)>> {
     if len > MAX_BYTES {
-        return Vec::new();
+        return None;
     }
-    let Some(src) = fs::read(path).ok().and_then(|b| decode_text(&b)) else {
-        return Vec::new();
+    let Some(src) = decode_text(&fs::read(path).ok()?) else {
+        return Some(Vec::new());
     };
     let starts = markdown::line_starts(&src);
-    markdown::scan(&src)
-        .into_iter()
-        .map(|l| {
-            let c = context(&src, &starts, l.line);
-            (l, c)
-        })
-        .collect()
+    let links = markdown::scan(&src).into_iter().map(|l| {
+        let c = context(&src, &starts, l.line);
+        (l, c)
+    });
+    Some(links.collect())
 }
 
 /// Whether a wiki link can name this page: "#", "|" and brackets have a meaning
@@ -583,6 +690,64 @@ mod tests {
         fs::remove_file(d.path().join("b.md")).unwrap();
         ix.refresh(d.path(), &AtomicBool::new(false));
         assert_eq!(ix.backlinks(&target).len(), 1);
+    }
+
+    #[test]
+    fn work_on_a_folder_that_was_left_ends_and_holds_up_nobody() {
+        let (a, b) = (TestDir::new(), TestDir::new());
+        a.file("a.md", "");
+        b.file("b.md", "");
+        let current = Current::default();
+        let root = |ix: &LinkIndex| ix.root().to_path_buf();
+        // B is opened while a command still works with A.
+        let inner = current.read(a.path(), |_| current.read(b.path(), root));
+        assert_eq!(inner, Ok(Ok(b.path().to_path_buf())));
+
+        let left = current.folder(a.path());
+        assert!(!left.left.load(Ordering::Relaxed));
+        current.open(a.path());
+        assert!(left.refreshed(Instant::now()).is_ok());
+        current.open(b.path());
+        let ended = left.refreshed(Instant::now()).err();
+        assert_eq!(ended.as_deref(), Some(error::FOLDER_CHANGED));
+        assert_eq!(current.read(a.path(), root), Ok(a.path().to_path_buf()));
+    }
+
+    #[test]
+    fn requests_that_waited_share_a_walk_unless_files_were_changed() {
+        let d = TestDir::new();
+        d.file("a.md", "");
+        let current = Current::default();
+        let files = |ix: &LinkIndex| ix.files.len();
+        let folder = current.folder(d.path());
+        let asked = Instant::now();
+        assert_eq!(current.read(d.path(), files), Ok(1));
+        d.file("b.md", "");
+        assert_eq!(folder.refreshed(asked).unwrap().index.files.len(), 1);
+        assert_eq!(current.read(d.path(), files), Ok(2));
+        let asked = Instant::now();
+        assert_eq!(current.change(d.path(), files), Ok(2));
+        d.file("c.md", "");
+        assert_eq!(folder.refreshed(asked).unwrap().index.files.len(), 3);
+    }
+
+    #[test]
+    fn a_refresh_without_time_to_read_is_finished_by_the_next_one() {
+        let d = TestDir::new();
+        let t = d.file("t.md", "");
+        d.file("a.md", "[t](t.md)");
+        let mut ix = LinkIndex::default();
+        ix.limits.read = Duration::ZERO;
+        let go = AtomicBool::new(false);
+        assert_eq!(ix.refresh(d.path(), &go), Some(Stop::TimeLimit));
+        assert_eq!(
+            ix.pages().find(&t, "a"),
+            Some(d.path().join("a.md").as_path())
+        );
+        assert!(ix.backlinks(&t).is_empty());
+        ix.limits = Limits::default();
+        assert_eq!(ix.refresh(d.path(), &go), None);
+        assert_eq!(ix.backlinks(&t).len(), 1);
     }
 
     #[test]

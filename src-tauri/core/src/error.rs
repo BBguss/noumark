@@ -11,6 +11,7 @@ pub const DISK_FULL: &str = "diskFull";
 pub const DRAFT_DAMAGED: &str = "draftDamaged";
 pub const EXISTS: &str = "exists";
 pub const FOLDER_BUSY: &str = "folderBusy";
+pub const FOLDER_CHANGED: &str = "folderChanged";
 pub const GONE: &str = "gone";
 pub const IMAGE_TOO_LARGE: &str = "imageTooLarge";
 pub const INVALID: &str = "invalid";
