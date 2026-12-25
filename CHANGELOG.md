@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
 
 - Formatting toolbar in reading mode. Select text, including text inside table cells, to apply bold, italic, strikethrough, inline code, links, images, headings, quotes and bullet lists, or to insert and delete table rows and columns. The Markdown source is rewritten in place.
@@ -58,7 +60,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Headings with names such as "Settings", "TOC" or "Toast" no longer break the panels of the app.
 - Links to headings work the way they do on GitHub, also for headings with `_`, `&` or emoji, and a link to a heading that doesn't exist says so.
 - Links and images that start with `/` are looked up from the repository root, and `<picture>`/`srcset` images are shown, following the light or dark theme.
-- Better access with the keyboard and a screen reader: the file list, the command palette, settings and find have names, roles and arrow keys, the focus is visible and returns to where it was, and closed panels are skipped. Grey and accent-coloured text is darker (lighter in dark themes) so that it is easier to read. The Windows setting for less motion is followed.
+- Better access with the keyboard and a screen reader: the file list, the command palette, settings and find have names, roles and arrow keys, the focus is visible and returns to where it was, and closed panels are skipped. The side panels can be resized and the formatting toolbar can be used without a mouse, and after a search `Esc` leaves the match selected. Grey and accent-coloured text is darker (lighter in dark themes) so that it is easier to read, and so are the colours of code in the light themes. The Windows setting for less motion is followed.
 - The formatting toolbar and double-click editing also work inside HTML such as `<div align="center">` or `<details>`, in text with formulas, footnotes or comments, and on blocks of HTML. Editing a list no longer swallows the blank lines after it.
 - Typing with the preview open redraws only the parts that changed, so diagrams and images no longer flicker, and a slow preview no longer slows down typing. Files that are too large to format are shown as plain text.
 - File names in a text, such as `README.md` or `setup.py`, are no longer turned into links to web sites. `https://…`, `www.…` and mail addresses still are.
@@ -94,5 +96,6 @@ First public release.
 - Single-instance app with per-user NSIS installer and `.md`/`.markdown`/`.mdown`/`.mkd` file associations.
 - Remembers window size and position, and paints its first frame in the theme colour.
 
-[Unreleased]: https://github.com/BBguss/noumark/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/BBguss/noumark/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/BBguss/noumark/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BBguss/noumark/releases/tag/v0.1.0
