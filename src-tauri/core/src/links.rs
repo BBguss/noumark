@@ -425,6 +425,7 @@ mod tests {
             assert_ne!(l.kind, Kind::Open, "{href}");
         }
         assert!(!can_open(r"\\evil\share\a.pdf", &[]));
+        assert_eq!(reachable(Path::new(r"\\evil\share\a.pdf"), &[]), None);
         assert_eq!(image_type(r"\\evil\share\a.png", &[]), None);
     }
 

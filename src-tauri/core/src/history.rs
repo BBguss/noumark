@@ -671,7 +671,7 @@ mod tests {
         let h = History::new(d.path(), Policy::default());
         let (a, b) = (Path::new("/n/a.md"), Path::new("/n/b.md"));
         h.save(b, "earlier 1", None, Kind::Manual, T).unwrap();
-        h.save(b, "earlier 2", None, Kind::Auto, T + 2).unwrap();
+        h.save(b, "earlier 2", None, Kind::Auto, T + 5).unwrap();
         h.save(a, "a 1", None, Kind::Manual, T).unwrap();
         h.save(a, "a 2", None, Kind::Manual, T + 1).unwrap();
         h.renamed(a, b).unwrap();
@@ -683,11 +683,8 @@ mod tests {
         };
         assert_eq!(all(b), ["a 1", "a 2", "earlier 1", "earlier 2"]);
         // Also after the next automatic save, which merges with recent ones.
-        auto(&h, b, "a 2", "a 3", T + 3);
-        assert_eq!(
-            all(b),
-            ["a 1", "a 2", "a 2", "a 3", "earlier 1", "earlier 2"]
-        );
+        h.save(b, "a 3", None, Kind::Auto, T + 6).unwrap();
+        assert_eq!(all(b), ["a 1", "a 2", "a 3", "earlier 1", "earlier 2"]);
         assert_eq!(fs::read_dir(d.path().join("history")).unwrap().count(), 1);
     }
 
