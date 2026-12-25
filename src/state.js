@@ -42,10 +42,14 @@ export const newDocument = () => ({
 });
 
 let doc = newDocument();
+let changes = 0;
 /** The document on screen. */
 export const current = () => doc;
+/** How often another document came on screen. */
+export const documentChanges = () => changes;
 export function setCurrent(next) {
   doc = next;
+  changes++;
 }
 
 export const state = {

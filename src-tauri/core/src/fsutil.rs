@@ -67,10 +67,14 @@ pub fn short_name(path: &Path) -> String {
 
 /// A free name next to `path` for a file that will take its place.
 pub fn temp_path(path: &Path) -> PathBuf {
+    free_name(path, "tmp")
+}
+
+fn free_name(path: &Path, ext: &str) -> PathBuf {
     let name = short_name(path);
     loop {
         let n = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let temp = path.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()));
+        let temp = path.with_file_name(format!(".{name}.{}-{n}.{ext}", std::process::id()));
         // One that an earlier run left may be the only copy of a text.
         if !temp.exists() {
             return temp;
@@ -83,6 +87,38 @@ pub fn temp_path(path: &Path) -> PathBuf {
 pub fn put(temp: &Path, path: &Path) -> io::Result<()> {
     OpenOptions::new().write(true).open(temp)?.sync_all()?;
     fs::rename(temp, path)
+}
+
+/// A file that something else writes, and that may take the place of `path`
+/// when it is finished. Until then it has a name of its own next to it. It is
+/// removed when it is dropped, and `path` stays as it is.
+pub struct Pending {
+    temp: PathBuf,
+    path: PathBuf,
+}
+
+impl Pending {
+    pub fn new(path: &Path, ext: &str) -> Self {
+        Self {
+            temp: free_name(path, ext),
+            path: path.to_path_buf(),
+        }
+    }
+
+    /// Where to write it.
+    pub fn temp(&self) -> &Path {
+        &self.temp
+    }
+
+    pub fn keep(self) -> io::Result<()> {
+        put(&self.temp, &self.path)
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.temp);
+    }
 }
 
 /// Writes through a temporary file in the same folder, so a crash or a full
@@ -244,6 +280,27 @@ mod tests {
         write_atomic(&p, b"new").unwrap();
         assert_eq!(d.read("a.md"), "new");
         assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_pending_file_takes_its_place_only_when_it_is_kept() {
+        let d = TestDir::new();
+        let p = d.file("a.pdf", "old");
+        let write = |text: &str| {
+            let pending = Pending::new(&p, "pdf");
+            assert_eq!(pending.temp().extension().unwrap(), "pdf");
+            fs::write(pending.temp(), text).unwrap();
+            assert_eq!(d.read("a.pdf"), "old");
+            pending
+        };
+        let files = || fs::read_dir(d.path()).unwrap().count();
+        drop(write("wrong"));
+        assert_eq!((d.read("a.pdf").as_str(), files()), ("old", 1));
+        write("new").keep().unwrap();
+        assert_eq!((d.read("a.pdf").as_str(), files()), ("new", 1));
+        // Nothing was written.
+        assert!(Pending::new(&p, "pdf").keep().is_err());
+        assert_eq!((d.read("a.pdf").as_str(), files()), ("new", 1));
     }
 
     #[test]

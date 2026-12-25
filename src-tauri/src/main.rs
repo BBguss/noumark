@@ -337,6 +337,7 @@ fn main() {
 
     tauri::Builder::default()
         .manage(commands::Features::new(&identifier))
+        .manage(pdf::Printed::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(p) = file_from_args(args, Path::new(&cwd)) {
                 let state = app.state::<AppState>();
@@ -422,6 +423,7 @@ fn main() {
             commands::image_data,
             commands::save_png,
             pdf::export_pdf,
+            pdf::finish_pdf,
             take_pending,
             set_background,
             read_document,

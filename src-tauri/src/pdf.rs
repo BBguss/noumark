@@ -1,11 +1,13 @@
 //! Writes the page as a PDF with the print engine of WebView2.
 
+use std::io;
 use std::path::PathBuf;
-use std::{fs, io};
+use std::sync::Mutex;
 
-use noumark_core::{error, fsutil};
+use noumark_core::error;
+use noumark_core::fsutil::Pending;
 use serde::Deserialize;
-use tauri::WebviewWindow;
+use tauri::{State, WebviewWindow};
 
 type Res<T> = Result<T, String>;
 
@@ -18,10 +20,19 @@ pub struct Paper {
     landscape: bool,
 }
 
+/// The PDF that was written last, until the frontend says whether to keep it.
+#[derive(Default)]
+pub struct Printed(Mutex<Option<Pending>>);
+
 /// `path` comes from the save dialog, which asked about replacing a file. The
-/// frontend prepares the page first, see print.js.
+/// frontend prepares the page first, see print.js, and calls `finish_pdf` after.
 #[tauri::command]
-pub async fn export_pdf(window: WebviewWindow, path: PathBuf, paper: Paper) -> Res<()> {
+pub async fn export_pdf(
+    window: WebviewWindow,
+    printed: State<'_, Printed>,
+    path: PathBuf,
+    paper: Paper,
+) -> Res<()> {
     let is_pdf = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
@@ -30,19 +41,27 @@ pub async fn export_pdf(window: WebviewWindow, path: PathBuf, paper: Paper) -> R
     }
     // The print engine writes bit by bit, so it gets a file of its own. A PDF
     // that is replaced stays as it is until the new one is complete.
-    let temp = fsutil::temp_path(&path).with_extension("pdf");
-    let done = print(&window, temp.clone(), paper).await.and_then(|()| {
-        fsutil::put(&temp, &path).map_err(|e| match e.kind() {
+    let pdf = Pending::new(&path, "pdf");
+    print(&window, pdf.temp().to_path_buf(), paper).await?;
+    *printed.0.lock().unwrap() = Some(pdf);
+    Ok(())
+}
+
+/// Gives the PDF its name, or deletes it because it shows another document than
+/// it was meant for. The page can't name a file here.
+#[tauri::command]
+pub async fn finish_pdf(printed: State<'_, Printed>, keep: bool) -> Res<()> {
+    let pdf = printed.0.lock().unwrap().take();
+    match pdf {
+        Some(pdf) if keep => pdf.keep().map_err(|e| match e.kind() {
             // 32: used by another program.
             io::ErrorKind::PermissionDenied => error::PDF.into(),
             _ if e.raw_os_error() == Some(32) => error::PDF.into(),
             _ => error::from_io(&e),
-        })
-    });
-    if done.is_err() {
-        let _ = fs::remove_file(&temp);
+        }),
+        None if keep => Err(error::INVALID.into()),
+        _ => Ok(()),
     }
-    done
 }
 
 #[cfg(windows)]

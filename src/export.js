@@ -14,7 +14,7 @@ import { openModal } from './modal.js';
 import { basename, dirname } from './paths.js';
 import { prefs, store } from './prefs.js';
 import { diagramsReady, renderDoc } from './render.js';
-import { current, isOpen, state } from './state.js';
+import { documentChanges, isOpen, state } from './state.js';
 import { t } from './strings.js';
 import { tabName } from './tabs.js';
 
@@ -25,10 +25,10 @@ const DEFAULTS = { paper: 'a4', direction: 'portrait', margins: 'normal', number
 
 const documentTitle = () => (state.path ? basename(state.path).replace(/\.[^.]+$/, '') : suggestName(state.source, tabName(state)));
 
-/** A check for later: pictures and dialogs take time, and another file can be opened. */
-function still(doc = current()) {
+/** A check for later: pictures and dialogs take time, and another file can be opened, and closed again. */
+function still(before = documentChanges()) {
   return () => {
-    if (current() !== doc) throw new Error(t('export.changed'));
+    if (documentChanges() !== before) throw new Error(t('export.changed'));
   };
 }
 

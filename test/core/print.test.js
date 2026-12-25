@@ -63,6 +63,7 @@ test('a PDF is written in light colours with the chosen paper, and the page come
   expect(await exportPdf({ ...options, landscape: true, margin: 10 })).toBe('C:\\out\\Plan.pdf');
   expect(calls[0][1].options.defaultPath).toBe('C:\\out\\Plan.pdf');
   expect(calls[1]).toEqual(['export_pdf', { path: 'C:\\out\\Plan.pdf', paper: { width: 210, height: 297, margin: 10, landscape: true } }]);
+  expect(calls.slice(2)).toEqual([['finish_pdf', { keep: true }]]);
   expect(seen).toEqual(['light', '@page { margin: 10mm; } :root { --page-room: 190mm; }']);
   fail = true;
   await expect(exportPdf(options)).rejects.toBe('pdf');

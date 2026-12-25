@@ -134,9 +134,17 @@ export async function writePdf(path, { paper = 'a4', landscape = false, margin =
   try {
     still?.();
     await invoke('export_pdf', { path, paper: { width, height, margin, landscape } });
-    still?.();
   } finally {
     style.remove();
     restore();
   }
+  // It has a name of its own so far, and gets the chosen one only if no other
+  // document came on screen while it was written.
+  try {
+    still?.();
+  } catch (e) {
+    await invoke('finish_pdf', { keep: false });
+    throw e;
+  }
+  await invoke('finish_pdf', { keep: true });
 }

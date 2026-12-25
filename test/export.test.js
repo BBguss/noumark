@@ -147,6 +147,36 @@ test('printing takes the text as it is now, also from the editor', async () => {
   dispatchEvent(new Event('afterprint'));
 });
 
+test('a PDF during which another document came on screen does not get the name of this one', async () => {
+  const other = 'C:\\notes\\b.md';
+  let during = async () => {};
+  const app = await boot({ files: { [FILE]: TEXT, [other]: 'Other\n' }, target: 'C:\\out\\Plan.pdf', commands: { export_pdf: () => during() } });
+  const show = async (path) => {
+    await app.emit('open-file', path); // from Explorer
+    await until(() => app.state.path === path);
+  };
+  const go = async (toast) => {
+    app.$('#toast').textContent = '';
+    if (!app.$('.modal-card.export')) await dialog(app, 'Export as PDF');
+    app.$('[data-do="go"]').click();
+    await until(() => app.$('#toast').textContent.startsWith(toast));
+  };
+  during = () => show(other);
+  await go('Could not export: another document');
+  expect(app.called('finish_pdf')).toEqual([{ keep: false }]);
+
+  // Also when the first one is back by the end.
+  await show(FILE);
+  during = async () => {
+    await show(other);
+    await show(FILE);
+  };
+  await go('Could not export: another document');
+  during = async () => {};
+  await go('Exported: Plan.pdf');
+  expect(app.called('finish_pdf').map((a) => a.keep)).toEqual([false, false, true]);
+});
+
 test('a file that is opened meanwhile does not end up under the name of the other', async () => {
   const other = 'C:\\notes\\b.md';
   const open = async (app, path) => {
