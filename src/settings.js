@@ -1,6 +1,6 @@
 // The settings panel.
 
-import { $, app, toast } from './dom.js';
+import { $, app, borrowFocus, toast } from './dom.js';
 import { icon } from './icons.js';
 import { widthLabel, setWidth, setPref } from './layout.js';
 import { DEFAULTS, prefs } from './prefs.js';
@@ -14,11 +14,11 @@ function resetPrefs() {
   toast(t('settings.resetDone'));
 }
 
-const seg = (key, options) =>
-  `<div class="seg">${options.map(([v, label]) => `<button data-set="${key}" data-val="${v}">${label}</button>`).join('')}</div>`;
+const seg = (key, options, label) =>
+  `<div class="seg" role="group" aria-label="${label}">${options.map(([v, label]) => `<button data-set="${key}" data-val="${v}">${label}</button>`).join('')}</div>`;
 
-const themeCards = (key, list) =>
-  `<div class="theme-grid">${Object.entries(list)
+const themeCards = (key, list, label) =>
+  `<div class="theme-grid" role="group" aria-label="${label}">${Object.entries(list)
     .map(
       ([id, p]) =>
         `<button class="theme-card" data-set="${key}" data-val="${id}" title="${p.name}">` +
@@ -27,8 +27,8 @@ const themeCards = (key, list) =>
     )
     .join('')}</div>`;
 
-const range = (key, min, max, step, unit = '') =>
-  `<div class="range"><input type="range" data-range="${key}" min="${min}" max="${max}" step="${step}"><output data-out="${key}" data-unit="${unit}"></output></div>`;
+const range = (key, label, min, max, step, unit = '') =>
+  `<div class="range"><input type="range" aria-label="${label}" data-range="${key}" min="${min}" max="${max}" step="${step}"><output data-out="${key}" data-unit="${unit}"></output></div>`;
 
 const toggle = (key, label) =>
   `<label class="toggle"><span>${label}</span><input type="checkbox" data-check="${key}"><i></i></label>`;
@@ -39,27 +39,27 @@ function buildSettings() {
     <div class="set-body">
       <section>
         <h3>${t('settings.appearance')}</h3>
-        ${seg('theme', [['system', t('settings.auto')], ['light', t('settings.light')], ['dark', t('settings.dark')]])}
+        ${seg('theme', [['system', t('settings.auto')], ['light', t('settings.light')], ['dark', t('settings.dark')]], t('settings.appearance'))}
         <h4>${t('settings.lightTheme')}</h4>
-        ${themeCards('light', LIGHT)}
+        ${themeCards('light', LIGHT, t('settings.lightTheme'))}
         <h4>${t('settings.darkTheme')}</h4>
-        ${themeCards('dark', DARK)}
+        ${themeCards('dark', DARK, t('settings.darkTheme'))}
         <h4>${t('settings.accent')}</h4>
-        <div class="accents">${Object.keys(ACCENTS)
+        <div class="accents" role="group" aria-label="${t('settings.accent')}">${Object.keys(ACCENTS)
           .map((a) => `<button class="accent" data-set="accent" data-val="${a}" title="${t(`accent.${a}`)}" style="--c:${ACCENTS[a][0]};--c2:${ACCENTS[a][1]}"></button>`)
-          .join('')}<label class="accent custom" title="${t('accent.custom')}" data-accent-custom><input type="color" data-color="accentCustom"></label></div>
+          .join('')}<label class="accent custom" title="${t('accent.custom')}" data-accent-custom><input type="color" aria-label="${t('accent.custom')}" data-color="accentCustom"></label></div>
       </section>
       <section>
         <h3>${t('settings.reading')}</h3>
         <h4>${t('settings.font')}</h4>
-        ${seg('font', FONTS.map((f) => [f, t(`font.${f}`)]))}
+        ${seg('font', FONTS.map((f) => [f, t(`font.${f}`)]), t('settings.font'))}
         <h4>${t('settings.textSize')}</h4>
-        ${range('fontSize', 13, 22, 0.5, 'px')}
+        ${range('fontSize', t('settings.textSize'), 13, 22, 0.5, 'px')}
         <h4>${t('settings.lineHeight')}</h4>
-        ${range('lineHeight', 1.4, 2.1, 0.05)}
+        ${range('lineHeight', t('settings.lineHeight'), 1.4, 2.1, 0.05)}
         <h4>${t('settings.width')}</h4>
-        ${seg('width', WIDTHS.map(([id, w]) => [w, t(`width.${id}`)]))}
-        ${range('width', WIDTH_MIN, WIDTH_MAX + 40, 20)}
+        ${seg('width', WIDTHS.map(([id, w]) => [w, t(`width.${id}`)]), t('settings.width'))}
+        ${range('width', t('settings.width'), WIDTH_MIN, WIDTH_MAX + 40, 20)}
         ${toggle('wideBlocks', t('settings.wideBlocks').replace('&', '&amp;'))}
       </section>
       <section>
@@ -70,7 +70,7 @@ function buildSettings() {
       </section>
       <section>
         <h3>${t('settings.language')}</h3>
-        ${seg('lang', Object.entries(LANGS))}
+        ${seg('lang', Object.entries(LANGS), t('settings.language'))}
       </section>
     </div>
     <footer class="set-foot"><button class="btn sm" data-reset>${icon('reload', 14)}${t('settings.reset')}</button></footer>`;
@@ -89,7 +89,11 @@ export function rebuildSettings() {
 export function syncSettings() {
   const card = $('#settings .settings-card');
   if (!card.firstChild) return;
-  for (const b of card.querySelectorAll('[data-set]')) b.classList.toggle('on', String(prefs[b.dataset.set]) === b.dataset.val);
+  for (const b of card.querySelectorAll('[data-set]')) {
+    const on = String(prefs[b.dataset.set]) === b.dataset.val;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+  }
   card.querySelector('[data-accent-custom]').classList.toggle('on', prefs.accent === 'custom');
   card.querySelector('[data-accent-custom]').style.setProperty('--c', prefs.accentCustom);
   card.querySelector('[data-color]').value = prefs.accentCustom;
@@ -105,15 +109,19 @@ export function syncSettings() {
   }
 }
 
+let leave;
 export function openSettings() {
+  if (!$('#settings').hidden) return;
   if (!$('#settings .settings-card').firstChild) buildSettings();
   $('#settings').hidden = false;
+  leave = borrowFocus($('#settings [data-close]'));
   app.classList.add('settings-open');
   syncSettings();
 }
 export function closeSettings() {
   $('#settings').hidden = true;
   app.classList.remove('settings-open');
+  leave();
 }
 export function toggleSettings() {
   $('#settings').hidden ? openSettings() : closeSettings();

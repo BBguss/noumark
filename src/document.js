@@ -9,7 +9,7 @@ import { files } from './core/api.js';
 import { samePath } from './core/documents.js';
 import { touchRecent } from './core/recents.js';
 import { ask } from './dialog.js';
-import { win, $, app, scroller, sourceEl, toast, setText } from './dom.js';
+import { win, $, app, focusDocument, scroller, sourceEl, toast, setText } from './dom.js';
 import { beginSession, commitBlockEdit } from './editing.js';
 import { saveAs } from './files.js';
 import { showMode } from './layout.js';
@@ -87,6 +87,7 @@ export function present({ scroll = 0, hash } = {}) {
   app.classList.toggle('welcome', !isOpen());
   if (isOpen()) renderDoc();
   else showWelcome();
+  if (document.activeElement === document.body) focusDocument();
   requestAnimationFrame(() => {
     if (state.path !== path) return;
     scroller.scrollTop = scroll;

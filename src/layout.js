@@ -97,6 +97,7 @@ export function applyTheme() {
   btn.title = t('bar.theme', { theme: t(`theme.${prefs.theme}`) });
   win.setTheme(prefs.theme === 'system' ? null : prefs.theme).catch(() => {});
   invoke('set_background', { color: bg }).catch(() => {});
+  if (changed && state.blockEdit) commitBlockEdit();
   if (changed && docEl.querySelector('.mermaid, picture, [data-scheme]')) renderDoc();
 }
 systemDark.addEventListener('change', applyTheme);

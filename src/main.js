@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { openFile, saveNow, scheduleSave, reloadFromDisk } from './document.js';
-import { win, $, app, docEl, scroller, sourceEl, toast } from './dom.js';
+import { win, $, app, docEl, focusDocument, scroller, sourceEl, toast } from './dom.js';
 import { startBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
 import { openFiles, pickFile, saveAs } from './files.js';
 import { openFind, closeFind, runFind, stepFind } from './find.js';
@@ -15,13 +15,13 @@ import { onScroll } from './outline.js';
 import { palette, openPalette, closePalette, updatePalette, drawPalette, runPaletteItem } from './palette.js';
 import { MD_RE } from './paths.js';
 import { prefs } from './prefs.js';
-import { renderDoc, fitWide } from './render.js';
+import { renderDoc, fitWide, previewDelay } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
 import { isOpen, state } from './state.js';
 import { t } from './strings.js';
 import { fitTabs } from './tabbar.js';
 import { closeTab, newFile, reopenTab, settleAll, start, stepTab } from './tabs.js';
-import { refreshTree, renderTree } from './tree.js';
+import { refreshTree, renderTree, toggleDir, treeKey } from './tree.js';
 import { showWelcome } from './welcome.js';
 import './style.css';
 
@@ -72,12 +72,11 @@ docEl.addEventListener('dblclick', (e) => {
   if (state.mode !== 'read' || !isOpen()) return;
   if (e.target.closest('a, input, button, .block-editor')) return;
   // Double-clicking a word selects it and shows the formatting toolbar; blocks
-  // without editable text (code, diagrams, math, images) open their Markdown.
-  const special = e.target.closest('.code-block, .mermaid, .katex, .frontmatter, pre, img, hr');
-  if (!special && window.getSelection()?.toString().trim()) return;
-  let el = e.target.closest('[data-src]');
-  while (el && el.parentElement !== docEl) el = el.parentElement.closest('[data-src]');
+  // without editable text (code, diagrams, math, images, HTML) open their Markdown.
+  const el = e.target.closest('[data-src]');
   if (!el) return;
+  const special = !el.dataset.ln || e.target.closest('.code-block, .mermaid, .katex, pre, img');
+  if (!special && window.getSelection()?.toString().trim()) return;
   e.preventDefault();
   window.getSelection()?.removeAllRanges();
   startBlockEdit(el);
@@ -88,7 +87,7 @@ sourceEl.addEventListener('input', () => {
   state.source = sourceEl.value;
   scheduleSave();
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(() => renderDoc(), 140);
+  previewTimer = setTimeout(() => renderDoc(), previewDelay());
 });
 
 sourceEl.addEventListener('keydown', (e) => {
@@ -120,18 +119,19 @@ $('#toc').addEventListener('click', (e) => {
 
 $('#tree').addEventListener('click', (e) => {
   const dir = e.target.closest('.t-dir');
-  if (dir) {
-    const d = dir.dataset.dir;
-    state.openDirs.has(d) ? state.openDirs.delete(d) : state.openDirs.add(d);
-    return renderTree();
-  }
+  if (dir) return toggleDir(dir.dataset.dir);
   const f = e.target.closest('.t-file');
   if (f && f.dataset.path !== state.path) openFile(f.dataset.path, { newTab: e.ctrlKey });
+  // After a click with the mouse, the arrow keys scroll the document. With the
+  // keyboard, one can go on through the list.
+  if (f && e.detail) focusDocument();
 });
 $('#tree').addEventListener('auxclick', (e) => {
   const f = e.button === 1 && e.target.closest('.t-file');
   if (f) openFile(f.dataset.path, { newTab: true });
 });
+
+$('#tree').addEventListener('keydown', treeKey);
 
 $('#side-filter').addEventListener('input', renderTree);
 $('#btn-sidebar').addEventListener('click', toggleSidebar);
@@ -184,6 +184,8 @@ $('#palette-input').addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter') {
     e.preventDefault();
     runPaletteItem(palette.idx);
+  } else if (e.key === 'Tab') {
+    e.preventDefault(); // there is nothing else to go to
   } else if (e.key === 'Escape') {
     e.preventDefault();
     closePalette();
@@ -219,7 +221,7 @@ document.addEventListener('keydown', (e) => {
     return openPalette(e.shiftKey ? '>' : '');
   }
   if (fmtbar.handleKey(e)) return;
-  const typing = e.target.closest?.('textarea, input, [contenteditable]');
+  const typing = e.target.closest?.('textarea, input:not([type="checkbox"], [type="range"], [type="color"]), [contenteditable]');
   if (ctrl && !typing && state.mode === 'read' && isOpen()) {
     if (k === 'z' && !e.shiftKey) return e.preventDefault(), undo();
     if (k === 'y' || (k === 'z' && e.shiftKey)) return e.preventDefault(), redo();

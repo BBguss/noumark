@@ -2,7 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { openFile } from './document.js';
-import { $, docTarget, scroller, toast } from './dom.js';
+import { $, docTarget, scroller, smooth, toast } from './dom.js';
 import { basename, decodeUri } from './paths.js';
 import { state } from './state.js';
 import { t } from './strings.js';
@@ -35,8 +35,8 @@ function similarHeading(id) {
   return h && docTarget(h.id);
 }
 
-export function scrollToId(id, smooth = true) {
-  const behavior = smooth ? 'smooth' : 'auto';
+export function scrollToId(id, animate = true) {
+  const behavior = animate ? smooth() : 'auto';
   const el = docTarget(id) || similarHeading(id);
   if (!el) {
     if (!id || id === 'top') scroller.scrollTo({ top: 0, behavior });

@@ -70,7 +70,7 @@ function treeHtml(node, depth) {
   let html = '';
   for (const [name, d] of dirs) {
     const open = state.openDirs.has(d.abs);
-    html += `<div class="t-dir${open ? ' open' : ''}" data-dir="${escapeHtml(d.abs)}" style="--depth:${depth}">${icon('chevron', 14)}<span>${escapeHtml(name)}</span></div>`;
+    html += `<div class="t-dir${open ? ' open' : ''}" role="treeitem" aria-level="${depth + 1}" aria-expanded="${open}" tabindex="-1" data-dir="${escapeHtml(d.abs)}" style="--depth:${depth}">${icon('chevron', 14)}<span>${escapeHtml(name)}</span></div>`;
     if (open) html += treeHtml(d, depth + 1);
   }
   for (const f of files) html += fileRow(f, basename(f.rel), depth);
@@ -78,12 +78,21 @@ function treeHtml(node, depth) {
 }
 
 function fileRow(f, label, depth, sub = '') {
-  const active = f.path === state.path ? ' active' : '';
-  return `<div class="t-file${active}" data-path="${escapeHtml(f.path)}" style="--depth:${depth}">${icon('file', 14)}<span>${escapeHtml(label.replace(MD_RE, ''))}</span>${sub ? `<em>${escapeHtml(sub)}</em>` : ''}</div>`;
+  const active = f.path === state.path;
+  return `<div class="t-file${active ? ' active' : ''}" role="treeitem" aria-level="${depth + 1}" aria-selected="${active}" tabindex="-1" data-path="${escapeHtml(f.path)}" style="--depth:${depth}">${icon('file', 14)}<span>${escapeHtml(label.replace(MD_RE, ''))}</span>${sub ? `<em>${escapeHtml(sub)}</em>` : ''}</div>`;
+}
+
+const items = () => [...$('#tree').querySelectorAll('[role="treeitem"]')];
+const idOf = (item) => item.dataset.dir ?? item.dataset.path;
+
+// The Tab key stops at one item of the tree; the arrow keys go to the others.
+function setStop(item) {
+  for (const other of items()) other.tabIndex = other === item ? 0 : -1;
 }
 
 export function renderTree() {
   const tree = $('#tree');
+  const focused = tree.contains(document.activeElement) ? idOf(document.activeElement) : null;
   const q = $('#side-filter').value.trim().toLowerCase();
   if (!state.files.length) {
     tree.innerHTML = `<div class="toc-empty">${t('files.empty')}</div>`;
@@ -97,4 +106,38 @@ export function renderTree() {
     : treeHtml(buildTreeModel(), 0);
   if (state.truncated) tree.insertAdjacentHTML('beforeend', `<div class="toc-empty">${t('files.truncated')}</div>`);
   tree.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+  const same = focused && items().find((item) => idOf(item) === focused);
+  setStop(same || tree.querySelector('.active') || items()[0]);
+  if (focused) (same || items()[0])?.focus();
+}
+
+export function toggleDir(dir) {
+  state.openDirs.has(dir) ? state.openDirs.delete(dir) : state.openDirs.add(dir);
+  renderTree();
+}
+
+/** The keys of a tree view, as in Explorer. */
+export function treeKey(e) {
+  const item = e.target.closest('[role="treeitem"]');
+  if (!item || e.ctrlKey || e.altKey || e.metaKey) return;
+  const all = items();
+  const i = all.indexOf(item);
+  const { dir } = item.dataset;
+  const open = item.getAttribute('aria-expanded') === 'true';
+  const level = (el) => Number(el.getAttribute('aria-level'));
+  let to;
+  if (e.key === 'ArrowDown') to = all[i + 1];
+  else if (e.key === 'ArrowUp') to = all[i - 1];
+  else if (e.key === 'Home') to = all[0];
+  else if (e.key === 'End') to = all.at(-1);
+  else if (e.key === 'ArrowRight' && open) to = all[i + 1];
+  else if (e.key === 'ArrowRight' && dir) toggleDir(dir);
+  else if (e.key === 'ArrowLeft' && open) toggleDir(dir);
+  else if (e.key === 'ArrowLeft') to = all.slice(0, i).reverse().find((el) => level(el) < level(item));
+  else if (e.key === 'Enter' || e.key === ' ') item.click();
+  else return;
+  e.preventDefault();
+  if (!to) return;
+  setStop(to);
+  to.focus();
 }

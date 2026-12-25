@@ -3,10 +3,10 @@
 // never have to drop into the raw source for everyday formatting.
 
 import { icon } from './icons.js';
-import { align, sliceOf, textOffset, lineRange, rangeFromSource } from './srcmap.js';
+import { align, atomsOf, sliceOf, textOffset, lineRange, rangeFromSource } from './srcmap.js';
 import { t, applyStrings } from './strings.js';
 
-const NO_EDIT = '.code-block, .mermaid, .katex, .frontmatter, .block-editor, .footnotes, pre';
+const NO_EDIT = '.code-block, .mermaid, .frontmatter, .block-editor, .footnotes, .math-block, pre';
 const INLINE_HOST = 'p, h1, h2, h3, h4, h5, h6, td, th, li, dt, dd';
 const INLINE_EL = 'strong, b, em, i, s, del, code, a';
 const LINK_TAIL = /^\]\((<[^>]*>|[^)\s]*)(\s+(?:"[^"]*"|'[^']*'))?\)/;
@@ -71,6 +71,9 @@ function relPath(fromDir, target) {
 export function createFormatBar(o) {
   const bar = document.createElement('div');
   bar.id = 'fmtbar';
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', t('fmt.toolbar'));
+  bar.dataset.i18nLabel = 'fmt.toolbar';
   bar.hidden = true;
   bar.innerHTML =
     '<div class="fb-row fb-main">' +
@@ -79,7 +82,7 @@ export function createFormatBar(o) {
     ).join('') +
     '</div>' +
     '<div class="fb-row fb-form" hidden>' +
-    '<span class="fb-form-icon"></span><input spellcheck="false" />' +
+    '<span class="fb-form-icon"></span><input data-i18n-label="fmt.link" spellcheck="false" />' +
     `<button type="button" class="fb-btn" data-form="browse" data-i18n-title="fmt.browse">${icon('folder', 16)}</button>` +
     `<button type="button" class="fb-btn" data-form="unlink" data-i18n-title="fmt.unlink">${icon('unlink', 16)}</button>` +
     `<button type="button" class="fb-btn fb-ok" data-form="ok" data-i18n-title="fmt.apply">${icon('check', 16)}</button>` +
@@ -112,12 +115,13 @@ export function createFormatBar(o) {
     const anc = elOf(range.commonAncestorContainer);
     if (!anc || anc === o.docEl || !o.docEl.contains(anc)) return null;
     if (anc.closest(NO_EDIT) || range.cloneContents().querySelector(NO_EDIT)) return null;
-    let top = anc;
-    while (top.parentElement !== o.docEl) top = top.parentElement;
-    if (!top.dataset.src) return null;
+    if (anc.closest('.math')) return null;
+    // Raw HTML has no data-ln: Markdown marks would not work in it.
+    const top = anc.closest('[data-src]');
+    if (!top?.dataset.ln) return null;
 
     const source = o.getSource();
-    const c = { range, source, top, anc, inline: null, cell: startEl.closest('td, th') };
+    const c = { range, source, top, anc, inline: null, cell: startEl.closest('td, th'), atoms: !!range.cloneContents().querySelector('[data-raw]') };
     const h1 = startEl.closest(INLINE_HOST);
     const h2 = elOf(range.endContainer).closest(INLINE_HOST);
     if (h1 && h1 === h2) c.inline = mapInline(range, h1, source);
@@ -153,7 +157,7 @@ export function createFormatBar(o) {
     if (s >= e) return null;
 
     const { from, text } = sliceOf(source, block);
-    const map = align(T, text);
+    const map = align(T, text, atomsOf(block));
     if (!map) return null;
     let ss = from + map.start[s];
     let se = from + map.end[e - 1];
@@ -371,10 +375,13 @@ export function createFormatBar(o) {
       const btn = main.querySelector(`[data-cmd="${cmd}"]`);
       btn.disabled = !enabled;
       btn.classList.toggle('on', enabled && on);
+      btn.setAttribute('aria-pressed', enabled && on);
     };
     for (const f of Object.keys(FORMATS)) set(f, inline, !!activeEl(FORMATS[f].sel));
     set('link', inline, !!activeLink());
-    set('image', inline);
+    // These two take the visible text, which a formula doesn't have.
+    set('code', inline && !ctx.atoms, !!activeEl(FORMATS.code.sel));
+    set('image', inline && !ctx.atoms);
     set('heading', tag === 'P' || /^H\d$/.test(tag), /^H\d$/.test(tag));
     set('quote', true, tag === 'BLOCKQUOTE');
     set('list', tag === 'P' || tag === 'UL', tag === 'UL');
@@ -420,6 +427,7 @@ export function createFormatBar(o) {
     form.querySelector('[data-form="browse"]').hidden = kind !== 'image';
     form.querySelector('[data-form="unlink"]').hidden = !link;
     input.placeholder = t(kind === 'link' ? 'fmt.linkPlaceholder' : 'fmt.imagePlaceholder');
+    input.setAttribute('aria-label', t(`fmt.${kind}`));
     input.value = link ? link.url : '';
     main.hidden = true;
     form.hidden = false;

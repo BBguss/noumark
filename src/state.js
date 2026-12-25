@@ -17,7 +17,6 @@ export const newDocument = () => ({
   stamp: null,
   readOnly: null,
   docRoot: null, // where "/…" links and images start
-  blocks: new Set(),
   toc: [],
   back: [],
   fwd: [],
@@ -49,8 +48,3 @@ export const state = {
 export const isOpen = () => !!state.path || state.untitled !== null;
 
 export const sourceLines = () => state.source.split('\n');
-
-export function blockText(el, lines) {
-  const [a, b] = el.dataset.src.split(':').map(Number);
-  return lines.slice(a, b).join('\n');
-}
