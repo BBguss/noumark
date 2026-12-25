@@ -38,7 +38,7 @@ test('commands get their arguments by name', async () => {
   await files.rename('C:\\n', 'C:\\n\\a.md', 'b');
   expect(calls.map(({ cmd, args }) => [cmd, args])).toEqual([
     ['draft_discard', { id: 'd1' }],
-    ['rename_file', { root: 'C:\\n', path: 'C:\\n\\a.md', name: 'b', updateLinks: false, keep: 50 }],
+    ['rename_file', { root: 'C:\\n', path: 'C:\\n\\a.md', name: 'b', updateLinks: false, keep: { versions: 50, days: 30 } }],
   ]);
 });
 

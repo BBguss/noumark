@@ -19,13 +19,18 @@ export const drafts = {
   discard: (id) => invoke('draft_discard', { id }),
 };
 
+// The core applies these at the next save, and to all documents once per start.
+const keep = () => ({ versions: prefs.historyVersions, days: prefs.historyDays });
+
 export const history = {
   /** `before` is what the file held before this save. */
   save: (path, content, before = null, manual = false) =>
-    invoke('history_save', { path, content, before, manual, keep: prefs.historyVersions }),
+    invoke('history_save', { path, content, before, manual, keep: keep() }),
   list: (path) => invoke('history_list', { path }),
   read: (path, id) => invoke('history_read', { path, id }),
   forget: (path) => invoke('history_forget', { path }),
+  /** Deletes the stored versions of all documents. Can't be undone, so ask first. */
+  clear: () => invoke('history_clear'),
 };
 
 export const files = {
@@ -35,7 +40,7 @@ export const files = {
   previewRename: (root, path, name) => invoke('rename_preview', { root, path, name }),
   /** `updateLinks` rewrites other files, so ask the user first. */
   async rename(root, path, name, updateLinks = false) {
-    const done = await invoke('rename_file', { root, path, name, updateLinks, keep: prefs.historyVersions });
+    const done = await invoke('rename_file', { root, path, name, updateLinks, keep: keep() });
     renameRecent(path, done.path);
     return done;
   },

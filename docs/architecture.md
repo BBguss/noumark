@@ -46,7 +46,7 @@ The core owns everything that touches the operating system. Logic that needs no 
 | Module | What it does |
 |---|---|
 | `drafts.rs` | Text of unsaved documents, one file per draft, written so that a crash leaves the old draft or the new one. A damaged draft is skipped, never deleted. |
-| `history.rs` | A version of a document for every save, in the app data folder. Autosaves within 2 minutes become one version. Limits: 30 days, 50 versions (a setting; 0 stores no new ones) and 20 MB per document, 200 MB in total. The first version of a file, and any version another program wrote, is kept as an original. |
+| `history.rs` | A version of a document for every save, in the app data folder. Autosaves within 2 minutes become one version. Limits: 30 days and 50 versions (both are settings; 0 versions stores no new ones), 20 MB per document, 200 MB in total. The first version of a file, and any version another program wrote, is kept as an original. |
 | `markdown.rs` | Finds links, wiki links and headings without rendering, and skips code. |
 | `index.rs`, `check.rs` | Which page links to which, resolving `[[page]]`, updating links after a rename; broken links and missing images. |
 | `search.rs`, `walk.rs`, `jobs.rs` | Text search and checks over a folder. They have a budget, skip binary files and stop when a newer job of the same kind starts. Results go to the frontend file by file through a channel. |

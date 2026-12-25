@@ -13,7 +13,7 @@ use std::time::Duration;
 use noumark_core::check::{self, Checker, FileReport, Report};
 use noumark_core::drafts::{Draft, DraftInfo, Drafts};
 use noumark_core::files::{self, Renamed};
-use noumark_core::history::{self, History, Policy, Version};
+use noumark_core::history::{self, History, Keep, Policy, Version};
 use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
 use noumark_core::jobs::Jobs;
 use noumark_core::paths::percent_decode;
@@ -97,8 +97,8 @@ pub async fn draft_discard(app: AppHandle, id: String) -> Res<()> {
 
 // ───────── version history ─────────
 
-/// `before` is what the file held before this save, and `keep` the setting for
-/// how many versions to store.
+/// `before` is what the file held before this save, and `keep` the settings for
+/// how much to store.
 #[tauri::command]
 pub async fn history_save(
     app: AppHandle,
@@ -106,7 +106,7 @@ pub async fn history_save(
     content: String,
     before: Option<String>,
     manual: bool,
-    keep: usize,
+    keep: Keep,
 ) -> Res<bool> {
     run(app, move |f| {
         let now = fsutil::now_ms();
@@ -136,11 +136,13 @@ pub async fn history_read(app: AppHandle, path: String, id: String) -> Res<Strin
 /// Deletes all stored versions of a document.
 #[tauri::command]
 pub async fn history_forget(app: AppHandle, path: String) -> Res<()> {
-    run(app, move |f| {
-        f.history.forget(Path::new(&path));
-        Ok(())
-    })
-    .await
+    run(app, move |f| f.history.forget(Path::new(&path))).await
+}
+
+/// Deletes the stored versions of all documents.
+#[tauri::command]
+pub async fn history_clear(app: AppHandle) -> Res<()> {
+    run(app, |f| f.history.clear()).await
 }
 
 // ───────── folder-wide work ─────────
@@ -305,7 +307,7 @@ pub async fn rename_file(
     path: String,
     name: String,
     update_links: bool,
-    keep: usize,
+    keep: Keep,
 ) -> Res<Renamed> {
     run(app.clone(), move |f| {
         f.history.set_keep(keep);

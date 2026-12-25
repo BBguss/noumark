@@ -401,6 +401,7 @@ fn main() {
             commands::history_list,
             commands::history_read,
             commands::history_forget,
+            commands::history_clear,
             commands::search_folder,
             commands::check_folder,
             commands::cancel_job,
