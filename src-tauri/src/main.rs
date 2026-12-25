@@ -150,9 +150,10 @@ fn set_background(state: State<AppState>, color: String) -> Result<(), String> {
 #[tauri::command]
 async fn read_document(app: AppHandle, path: String) -> Result<Document, String> {
     let doc = document::read(Path::new(&path)).map_err(|e| from_io(&e))?;
-    if let Some(share) = links::network_share(&path) {
-        let state = app.state::<AppState>();
-        let mut shares = state.shares.lock().unwrap();
+    let opened = links::shares_of(Path::new(&path));
+    let state = app.state::<AppState>();
+    let mut shares = state.shares.lock().unwrap();
+    for share in opened {
         if !shares.contains(&share) {
             shares.push(share);
         }
@@ -241,6 +242,7 @@ async fn workspace_root(path: String) -> String {
 /// The Markdown files of a folder, or nothing if a newer scan was started.
 #[tauri::command]
 async fn list_markdown(app: AppHandle, root: String) -> Option<Scan> {
+    app.state::<commands::Features>().folder_opened(&root);
     let state = app.state::<AppState>();
     let id = state.scan.fetch_add(1, Ordering::Relaxed) + 1;
     scan(Path::new(&root), &Limits::default(), || {
@@ -299,10 +301,7 @@ fn reveal(app: AppHandle, path: String) -> Result<(), String> {
 /// its rules, which for a network path already contacts the other computer.
 fn doc_image(app: &AppHandle, uri: &http::Uri) -> http::Response<Vec<u8>> {
     let path = percent_decode(uri.path().strip_prefix('/').unwrap_or_default());
-    let found = links::image_type(&path, &shares(app))
-        .filter(|_| Path::new(&path).is_absolute())
-        .and_then(|mime| Some((mime, fs::read(&path).ok()?)));
-    let (status, mime, body) = match found {
+    let (status, mime, body) = match links::read_image(&path, &shares(app)) {
         Some((mime, body)) => (http::StatusCode::OK, mime, body),
         None => (http::StatusCode::NOT_FOUND, "text/plain", Vec::new()),
     };

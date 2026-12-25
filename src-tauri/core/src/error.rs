@@ -11,6 +11,7 @@ pub const DISK_FULL: &str = "diskFull";
 pub const DRAFT_DAMAGED: &str = "draftDamaged";
 pub const EXISTS: &str = "exists";
 pub const FOLDER_BUSY: &str = "folderBusy";
+pub const FOLDER_CHANGED: &str = "folderChanged";
 pub const GONE: &str = "gone";
 pub const IMAGE_TOO_LARGE: &str = "imageTooLarge";
 pub const INVALID: &str = "invalid";
@@ -26,6 +27,7 @@ pub const SAVE_FIRST: &str = "saveFirst";
 pub const SEARCH_EMPTY: &str = "searchEmpty";
 pub const TOO_LARGE: &str = "tooLarge";
 pub const TRASH: &str = "trash";
+pub const UNSURE: &str = "unsure";
 
 /// A save failed, but the complete new text is in the file `copy`.
 #[derive(Debug)]

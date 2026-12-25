@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde::Serialize;
 
+use crate::links::Finder;
 use crate::paths::{normalize, percent_decode};
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -719,15 +720,21 @@ pub fn target_of(dest: &str, from: &Path) -> Target {
 
 /// Finds the file on disk: as written, then with ".md" added, then from the
 /// root of the folder for destinations that start with "/".
-pub fn locate(path: &Path, rooted: bool, dest: &str, root: Option<&Path>) -> Option<PathBuf> {
+pub fn locate(
+    disk: &Finder,
+    path: &Path,
+    rooted: bool,
+    dest: &str,
+    root: Option<&Path>,
+) -> Option<PathBuf> {
     let try_path = |p: PathBuf| -> Option<PathBuf> {
-        if p.exists() {
+        if disk.exists(&p) {
             return Some(p);
         }
         let mut name = p.file_name()?.to_os_string();
         name.push(".md");
         let with_md = p.with_file_name(name);
-        with_md.is_file().then_some(with_md)
+        disk.is_file(&with_md).then_some(with_md)
     };
     if !rooted {
         return try_path(path.to_path_buf());

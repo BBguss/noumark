@@ -1,17 +1,20 @@
 //! Knows which Markdown file links to which: wiki link lookup, backlinks, and
 //! the edits needed when a file is renamed or moved.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
 use crate::document::{self, Document, Outcome};
 use crate::error;
 use crate::fsutil::{decode_text, moved, path_key, relative};
+use crate::links::Finder;
 use crate::markdown::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
 use crate::paths::{is_markdown, normalize, percent_decode};
 use crate::walk::{self, Stop};
@@ -23,10 +26,16 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 pub struct Pages {
     root: PathBuf,
     by_name: HashMap<String, Vec<PathBuf>>,
+    complete: bool,
 }
 
 impl Pages {
-    pub fn new<'a>(root: &Path, files: impl IntoIterator<Item = &'a PathBuf>) -> Self {
+    /// `complete` tells whether `files` are all Markdown files of the folder.
+    pub fn new<'a>(
+        root: &Path,
+        files: impl IntoIterator<Item = &'a PathBuf>,
+        complete: bool,
+    ) -> Self {
         let mut by_name: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for f in files {
             by_name.entry(page_name(f)).or_default().push(f.clone());
@@ -38,7 +47,13 @@ impl Pages {
         Self {
             root: root.to_path_buf(),
             by_name,
+            complete,
         }
+    }
+
+    /// Whether a page that isn't found doesn't exist.
+    pub fn complete(&self) -> bool {
+        self.complete
     }
 
     /// `name` is the part of `[[name#heading|text]]` before "#".
@@ -73,10 +88,30 @@ fn page_name(p: &Path) -> String {
     strip_md(&p.file_name().unwrap_or_default().to_string_lossy()).to_lowercase()
 }
 
+/// How much work one refresh may be.
+#[derive(Clone, Copy)]
+struct Limits {
+    walk: walk::Limits,
+    read: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            walk: walk::Limits::default(),
+            read: Duration::from_secs(10),
+        }
+    }
+}
+
+#[derive(Default)]
 struct Entry {
+    /// `None` when the file has to be read again.
     modified: Option<SystemTime>,
     len: u64,
     links: Vec<(Link, String)>,
+    /// Too large, or refused: what it links to is not known.
+    unread: bool,
 }
 
 /// All links in the Markdown files of a folder. `refresh` only reads files that
@@ -84,8 +119,11 @@ struct Entry {
 #[derive(Default)]
 pub struct LinkIndex {
     root: PathBuf,
+    limits: Limits,
     files: BTreeMap<PathBuf, Entry>,
     pages: Pages,
+    disk: Finder,
+    stopped: Option<Stop>,
 }
 
 #[derive(Serialize, Debug, PartialEq, Clone)]
@@ -109,6 +147,22 @@ pub struct FileCount {
     pub links: usize,
 }
 
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct FileRef {
+    pub path: String,
+    pub rel: String,
+}
+
+/// What a rename means for the links in the folder.
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct Affected {
+    pub links: Vec<FileCount>,
+    /// False when the folder is so large that some files were not looked at.
+    pub complete: bool,
+    /// Files that are too large or can't be read. They may have such links too.
+    pub unchecked: Vec<FileRef>,
+}
+
 fn context(src: &str, starts: &[usize], line: usize) -> String {
     let end = starts.get(line + 1).copied().unwrap_or(src.len());
     src[starts[line]..end].trim().chars().take(240).collect()
@@ -123,17 +177,23 @@ impl LinkIndex {
         &self.pages
     }
 
+    /// Brings the index up to date. After a limit it goes on with what is
+    /// there, and the next refresh reads files this one had no time for.
     pub fn refresh(&mut self, root: &Path, cancel: &AtomicBool) -> Option<Stop> {
         if self.root != root {
             *self = Self {
                 root: root.to_path_buf(),
+                limits: self.limits,
                 ..Default::default()
             };
         }
-        let (files, stop) = walk::markdown_files(root, cancel);
+        let (files, stop) = walk::markdown_files(root, self.limits.walk, cancel);
         if stop == Some(Stop::Cancelled) {
             return stop;
         }
+        self.stopped = stop;
+        self.disk = Finder::new(root);
+        let started = Instant::now();
         let mut old = std::mem::take(&mut self.files);
         for path in files {
             if cancel.load(Ordering::Relaxed) {
@@ -141,27 +201,64 @@ impl LinkIndex {
                 self.files.append(&mut old);
                 return Some(Stop::Cancelled);
             }
+            let known = old.remove(&path);
+            if started.elapsed() >= self.limits.read {
+                self.stopped = self.stopped.or(Some(Stop::TimeLimit));
+                self.files.insert(path, known.unwrap_or_default());
+                continue;
+            }
             let Ok(meta) = fs::metadata(&path) else {
                 continue;
             };
             let (modified, len) = (meta.modified().ok(), meta.len());
-            let entry = match old.remove(&path) {
+            let entry = match known {
                 Some(e) if e.modified == modified && e.len == len && modified.is_some() => e,
-                _ => Entry {
-                    modified,
-                    len,
-                    links: read_links(&path, len),
-                },
+                _ => {
+                    let links = read_links(&path, len);
+                    Entry {
+                        modified: modified.filter(|_| links.is_some() || len > MAX_BYTES),
+                        len,
+                        unread: links.is_none(),
+                        links: links.unwrap_or_default(),
+                    }
+                }
             };
             self.files.insert(path, entry);
         }
-        self.pages = Pages::new(root, self.files.keys());
-        stop
+        self.pages = Pages::new(root, self.files.keys(), stop.is_none());
+        self.stopped
+    }
+
+    /// Whether every link of the folder is known.
+    pub fn complete(&self) -> bool {
+        self.stopped.is_none() && !self.files.values().any(|e| e.unread)
+    }
+
+    /// The page a wiki link in `from` leads to. An error when there is none
+    /// that is known, but one could exist.
+    pub fn page(&self, from: &Path, dest: &str) -> Result<Option<PathBuf>, String> {
+        let found = self.pages.find(from, split_wiki(dest).0);
+        if found.is_none() && !self.pages.complete() {
+            return Err(error::UNSURE.into());
+        }
+        Ok(found.map(Path::to_path_buf))
     }
 
     /// Where a link in `from` leads, if it leads to a file.
     pub fn resolve(&self, from: &Path, link: &Link) -> Option<PathBuf> {
-        resolve(from, link, &self.root, &self.pages)
+        if link.kind == Kind::Wiki {
+            let (name, _) = split_wiki(&link.dest);
+            if name.is_empty() {
+                return Some(from.to_path_buf());
+            }
+            return self.pages.find(from, name).map(Path::to_path_buf);
+        }
+        match target_of(&link.dest, from) {
+            Target::File { path, rooted, .. } => {
+                locate(&self.disk, &path, rooted, &link.dest, Some(&self.root))
+            }
+            Target::Anchor(_) | Target::External => None,
+        }
     }
 
     /// Every link in the folder that leads to `target`, except its own.
@@ -191,6 +288,24 @@ impl LinkIndex {
         out
     }
 
+    /// What the user should know before `old` becomes `new`.
+    pub fn affected(&self, old: &Path, new: &Path) -> Affected {
+        let own = path_key(old);
+        let unread = self.files.iter().filter(|(_, e)| e.unread);
+        Affected {
+            links: self.links_to_update(old, new),
+            complete: self.stopped.is_none(),
+            unchecked: unread
+                // A file with a new name still finds everything it links to.
+                .filter(|(path, _)| path_key(path) != own)
+                .map(|(path, _)| FileRef {
+                    path: path.to_string_lossy().into_owned(),
+                    rel: walk::rel(&self.root, path),
+                })
+                .collect(),
+        }
+    }
+
     /// The files with links that have to change when `old` becomes `new`, and
     /// how many of them. Both can be a file or a folder.
     pub fn links_to_update(&self, old: &Path, new: &Path) -> Vec<FileCount> {
@@ -201,7 +316,7 @@ impl LinkIndex {
                 let links = entry
                     .links
                     .iter()
-                    .filter(|(l, _)| rename.new_dest(path, l).is_some())
+                    .filter(|(l, _)| rename.change(path, l).is_some())
                     .count();
                 (links > 0).then(|| FileCount {
                     path: path.to_string_lossy().into_owned(),
@@ -222,10 +337,20 @@ impl LinkIndex {
             let path = PathBuf::from(file.path);
             let doc = document::read(&path).ok().filter(|d| d.read_only.is_none());
             let Some(doc) = doc else {
-                plan.unreadable.push(rename.place(&path));
+                plan.failed.push(rename.place(&path));
                 continue;
             };
-            let after = rewrite(&doc.text, |link| rename.new_dest(&path, link));
+            let stuck = Cell::new(false);
+            let after = rewrite(&doc.text, |link| match rename.change(&path, link)? {
+                Change::To(dest) => Some(dest),
+                Change::Impossible => {
+                    stuck.set(true);
+                    None
+                }
+            });
+            if stuck.get() {
+                plan.failed.push(rename.place(&path));
+            }
             if after != doc.text {
                 plan.edits.push(FileEdit {
                     path: rename.place(&path),
@@ -236,6 +361,88 @@ impl LinkIndex {
         }
         plan
     }
+}
+
+/// The index of the folder that is open now, for commands that run at the same
+/// time.
+#[derive(Default)]
+pub struct Current(Mutex<Arc<Folder>>);
+
+/// Requests for one folder wait for each other instead of doing the same work
+/// twice. Nobody waits for the work of another folder.
+#[derive(Default)]
+struct Folder {
+    root: PathBuf,
+    /// Another folder was opened, so nobody needs this one.
+    left: AtomicBool,
+    index: Mutex<Walked>,
+}
+
+#[derive(Default)]
+struct Walked {
+    index: LinkIndex,
+    /// When the last refresh started.
+    at: Option<Instant>,
+}
+
+impl Current {
+    /// Ends the work on any other folder.
+    pub fn open(&self, root: &Path) {
+        self.folder(root);
+    }
+
+    fn folder(&self, root: &Path) -> Arc<Folder> {
+        let mut open = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if open.root != root {
+            open.left.store(true, Ordering::Relaxed);
+            *open = Arc::new(Folder {
+                root: root.to_path_buf(),
+                ..Default::default()
+            });
+        }
+        open.clone()
+    }
+
+    /// Runs `work` with the index, brought up to date.
+    pub fn read<T>(&self, root: &Path, work: impl FnOnce(&LinkIndex) -> T) -> Result<T, String> {
+        let asked = Instant::now();
+        let folder = self.folder(root);
+        let walked = folder.refreshed(asked)?;
+        Ok(work(&walked.index))
+    }
+
+    /// Like `read`, for work that changes files.
+    pub fn change<T>(&self, root: &Path, work: impl FnOnce(&LinkIndex) -> T) -> Result<T, String> {
+        let asked = Instant::now();
+        let folder = self.folder(root);
+        let mut walked = folder.refreshed(asked)?;
+        let result = work(&walked.index);
+        walked.at = None;
+        Ok(result)
+    }
+}
+
+impl Folder {
+    /// The index with everything that was on the disk at the time `asked`.
+    fn refreshed(&self, asked: Instant) -> Result<MutexGuard<'_, Walked>, String> {
+        let mut walked = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        if !walked.at.is_some_and(|at| at >= asked) {
+            let at = Instant::now();
+            if walked.index.refresh(&self.root, &self.left) == Some(Stop::Cancelled) {
+                return Err(error::FOLDER_CHANGED.into());
+            }
+            walked.at = Some(at);
+        }
+        Ok(walked)
+    }
+}
+
+/// What has to happen to a link so that it still leads to its file.
+#[derive(PartialEq)]
+enum Change {
+    To(String),
+    /// No wiki link can name the page now, so the link stays as it is.
+    Impossible,
 }
 
 /// What a rename or move of a file or folder means for each link.
@@ -251,8 +458,9 @@ impl<'a> Rename<'a> {
     fn new(index: &'a LinkIndex, old: &Path, new: &Path) -> Self {
         let (old, new) = (normalize(old), normalize(new));
         let place = |p: &PathBuf| moved(p, &old, &new).unwrap_or_else(|| p.clone());
-        let files: Vec<PathBuf> = index.files.keys().map(place).collect();
-        let pages = Pages::new(&index.root, &files);
+        let files = index.files.keys().map(place).filter(|p| is_markdown(p));
+        let files: Vec<PathBuf> = files.collect();
+        let pages = Pages::new(&index.root, &files, index.pages.complete());
         Self {
             index,
             old,
@@ -276,20 +484,20 @@ impl<'a> Rename<'a> {
         }
     }
 
-    /// The new destination for a link in `doc`, a path from before the rename.
-    /// `None` when the link still leads to its file, or was broken already.
-    fn new_dest(&self, doc: &Path, link: &Link) -> Option<String> {
+    /// The change for a link in `doc`, a path from before the rename. `None`
+    /// when the link still leads to its file, or was broken already.
+    fn change(&self, doc: &Path, link: &Link) -> Option<Change> {
         let target = self.index.resolve(doc, link)?;
         let (from, to) = (self.place(doc), self.place(&target));
-        let dest = if link.kind == Kind::Wiki {
-            self.wiki_dest(link, &from, &target, &to)?
+        let change = if link.kind == Kind::Wiki {
+            self.wiki_change(link, &from, &target, &to)?
         } else {
-            self.path_dest(link, &from, &target, &to)?
+            Change::To(self.path_dest(link, &from, &target, &to)?)
         };
-        (dest != link.dest).then_some(dest)
+        (change != Change::To(link.dest.clone())).then_some(change)
     }
 
-    fn wiki_dest(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<String> {
+    fn wiki_change(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<Change> {
         let (name, suffix) = split_wiki(&link.dest);
         if to == target || name.is_empty() {
             return None;
@@ -303,15 +511,17 @@ impl<'a> Rename<'a> {
         if !renamed && finds(name) {
             return None;
         }
-        let file_name = to.file_name()?.to_string_lossy().into_owned();
-        let page = if name.contains(['/', '\\']) || !finds(&file_name) {
-            walk::rel(&self.index.root, to)
-        } else {
-            file_name
-        };
+        let mut pages = [
+            to.file_name()?.to_string_lossy().into_owned(),
+            walk::rel(&self.index.root, to),
+        ];
+        if name.contains(['/', '\\']) {
+            pages.reverse();
+        }
         let has_ext = is_markdown(Path::new(name));
-        let page = if has_ext { page } else { strip_md(&page) };
-        Some(format!("{page}{suffix}"))
+        let pages = pages.map(|p| if has_ext { p } else { strip_md(&p) });
+        let page = pages.into_iter().find(|p| is_wiki_name(p) && finds(p));
+        Some(page.map_or(Change::Impossible, |p| Change::To(format!("{p}{suffix}"))))
     }
 
     fn path_dest(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<String> {
@@ -344,39 +554,31 @@ impl<'a> Rename<'a> {
     }
 }
 
-fn read_links(path: &Path, len: u64) -> Vec<(Link, String)> {
+/// `None` when the file is too large or can't be read.
+fn read_links(path: &Path, len: u64) -> Option<Vec<(Link, String)>> {
     if len > MAX_BYTES {
-        return Vec::new();
+        return None;
     }
-    let Some(src) = fs::read(path).ok().and_then(|b| decode_text(&b)) else {
-        return Vec::new();
+    let Some(src) = decode_text(&fs::read(path).ok()?) else {
+        return Some(Vec::new());
     };
     let starts = markdown::line_starts(&src);
-    markdown::scan(&src)
-        .into_iter()
-        .map(|l| {
-            let c = context(&src, &starts, l.line);
-            (l, c)
-        })
-        .collect()
+    let links = markdown::scan(&src).into_iter().map(|l| {
+        let c = context(&src, &starts, l.line);
+        (l, c)
+    });
+    Some(links.collect())
+}
+
+/// Whether a wiki link can name this page: "#", "|" and brackets have a meaning
+/// of their own there.
+fn is_wiki_name(page: &str) -> bool {
+    let links = markdown::scan(&format!("[[{page}]]"));
+    matches!(&links[..], [l] if l.kind == Kind::Wiki && split_wiki(&l.dest) == (page, ""))
 }
 
 pub fn split_wiki(dest: &str) -> (&str, &str) {
     dest.split_at(dest.find('#').unwrap_or(dest.len()))
-}
-
-pub fn resolve(from: &Path, link: &Link, root: &Path, pages: &Pages) -> Option<PathBuf> {
-    if link.kind == Kind::Wiki {
-        let (name, _) = split_wiki(&link.dest);
-        if name.is_empty() {
-            return Some(from.to_path_buf());
-        }
-        return pages.find(from, name).map(Path::to_path_buf);
-    }
-    match target_of(&link.dest, from) {
-        Target::File { path, rooted, .. } => locate(&path, rooted, &link.dest, Some(root)),
-        Target::Anchor(_) | Target::External => None,
-    }
 }
 
 // ───────── edits ─────────
@@ -390,8 +592,8 @@ pub struct FileEdit {
 #[derive(Default)]
 pub struct RenamePlan {
     pub edits: Vec<FileEdit>,
-    /// Files with links that can't be read or written.
-    pub unreadable: Vec<PathBuf>,
+    /// Files that can't be changed, or with links that can't be.
+    pub failed: Vec<PathBuf>,
 }
 
 impl RenamePlan {
@@ -400,7 +602,7 @@ impl RenamePlan {
     /// `copies` is explained at [`document::save`].
     pub fn apply(&self, copies: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let mut updated = Vec::new();
-        let mut failed = self.unreadable.clone();
+        let mut failed = self.failed.clone();
         for e in &self.edits {
             let base = Some(e.before.stamp.as_str());
             let saved = document::save(&e.path, &e.after, e.before.encoding, base, copies);
@@ -408,7 +610,9 @@ impl RenamePlan {
                 updated.push(e.path.clone());
                 continue;
             }
-            failed.push(e.path.clone());
+            if !failed.contains(&e.path) {
+                failed.push(e.path.clone());
+            }
             // A copy with other links is of no use while the file is as it was.
             let intact = || document::read(&e.path).is_ok_and(|d| d.stamp == e.before.stamp);
             if let Some(copy) = saved.as_ref().err().and_then(error::copy_of) {
@@ -461,7 +665,7 @@ fn finish_dest(link: &Link, path: &str, suffix: &str) -> String {
 }
 
 /// The new destination of a relative link in a document that moves.
-fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
+fn rebased(disk: &Finder, link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
     if link.kind == Kind::Wiki {
         return None;
     }
@@ -470,7 +674,7 @@ fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
     };
     let (written, suffix) = split_suffix(&link.dest);
     let absolute = Path::new(&percent_decode(written)).is_absolute();
-    if rooted || absolute || locate(&path, false, &link.dest, None).is_none() {
+    if rooted || absolute || locate(disk, &path, false, &link.dest, None).is_none() {
         // Links that were already broken keep their text.
         return None;
     }
@@ -481,9 +685,10 @@ fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
 /// Rewrites relative links so a copy of `old_doc` saved as `new_doc` still
 /// points at the same files. `count` tells how many links changed.
 pub fn rebase(source: &str, old_doc: &Path, new_doc: &Path) -> (String, usize) {
-    let count = std::cell::Cell::new(0);
+    let count = Cell::new(0);
+    let disk = Finder::new(old_doc);
     let out = rewrite(source, |link| {
-        let dest = rebased(link, old_doc, new_doc)?;
+        let dest = rebased(&disk, link, old_doc, new_doc)?;
         count.set(count.get() + 1);
         Some(dest)
     });
@@ -552,6 +757,131 @@ mod tests {
         fs::remove_file(d.path().join("b.md")).unwrap();
         ix.refresh(d.path(), &AtomicBool::new(false));
         assert_eq!(ix.backlinks(&target).len(), 1);
+    }
+
+    #[test]
+    fn an_index_with_missing_files_says_so() {
+        let d = TestDir::new();
+        let old = d.file("old.md", "");
+        d.file("a.md", "[x](old.md)");
+        d.file("sub/far.md", "[x](../old.md)");
+        let new = d.path().join("new.md");
+        let ix = index(&d);
+        assert!(ix.complete() && ix.affected(&old, &new).complete);
+        assert_eq!(ix.page(&old, "gone#x"), Ok(None));
+
+        let mut ix = LinkIndex::default();
+        ix.limits.walk.max_files = 2;
+        let go = AtomicBool::new(false);
+        assert_eq!(ix.refresh(d.path(), &go), Some(Stop::FileLimit));
+        let affected = ix.affected(&old, &new);
+        assert_eq!((affected.links.len(), affected.complete), (1, false));
+        assert!(!ix.complete());
+        assert_eq!(ix.page(&old, "a#x"), Ok(Some(d.path().join("a.md"))));
+        assert_eq!(ix.page(&old, "far"), Err(error::UNSURE.into()));
+
+        // No time to read: the pages are known, the links come next time.
+        let mut ix = LinkIndex::default();
+        ix.limits.read = Duration::ZERO;
+        assert_eq!(ix.refresh(d.path(), &go), Some(Stop::TimeLimit));
+        assert!(!ix.affected(&old, &new).complete);
+        assert_eq!(ix.page(&old, "gone"), Ok(None));
+        ix.limits = Limits::default();
+        assert_eq!(ix.refresh(d.path(), &go), None);
+        assert_eq!(ix.affected(&old, &new).links.len(), 2);
+    }
+
+    #[test]
+    fn files_that_are_too_large_are_named_before_a_rename() {
+        let d = TestDir::new();
+        let old = d.file("old.md", "");
+        let big = "x".repeat(MAX_BYTES as usize + 1);
+        let path = d.file("sub/big.md", format!("[x](../old.md)\n{big}"));
+        d.file("binary.md", b"\0\x01");
+        let mut ix = index(&d);
+        assert!(!ix.complete());
+        let affected = ix.affected(&old, &d.path().join("new.md"));
+        assert_eq!((affected.links.len(), affected.complete), (0, true));
+        assert_eq!(affected.unchecked.len(), 1);
+        assert_eq!(affected.unchecked[0].rel, "sub/big.md");
+        let same = ix.affected(&path, &d.path().join("sub/other.md"));
+        assert_eq!(same.unchecked, []);
+
+        d.file("sub/big.md", "[x](../old.md)");
+        assert_eq!(ix.refresh(d.path(), &AtomicBool::new(false)), None);
+        assert!(ix.complete());
+        assert_eq!(ix.backlinks(&old).len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_tried_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TestDir::new();
+        let old = d.file("old.md", "");
+        let a = d.file("a.md", "[x](old.md)");
+        let mode = |mode| fs::set_permissions(&a, fs::Permissions::from_mode(mode)).unwrap();
+        mode(0);
+        if fs::read(&a).is_ok() {
+            return; // this user may read any file
+        }
+        let mut ix = index(&d);
+        let affected = ix.affected(&old, &d.path().join("new.md"));
+        assert_eq!(affected.unchecked[0].rel, "a.md");
+        mode(0o644);
+        ix.refresh(d.path(), &AtomicBool::new(false));
+        assert_eq!(ix.backlinks(&old).len(), 1);
+    }
+
+    #[test]
+    fn work_on_a_folder_that_was_left_ends_and_holds_up_nobody() {
+        let (a, b) = (TestDir::new(), TestDir::new());
+        a.file("a.md", "");
+        b.file("b.md", "");
+        let current = Current::default();
+        let root = |ix: &LinkIndex| ix.root().to_path_buf();
+        // B is opened while a command still works with A.
+        let inner = current.read(a.path(), |_| current.read(b.path(), root));
+        assert_eq!(inner, Ok(Ok(b.path().to_path_buf())));
+
+        let left = current.folder(a.path());
+        assert!(!left.left.load(Ordering::Relaxed));
+        current.open(a.path());
+        assert!(left.refreshed(Instant::now()).is_ok());
+        current.open(b.path());
+        let ended = left.refreshed(Instant::now()).err();
+        assert_eq!(ended.as_deref(), Some(error::FOLDER_CHANGED));
+        assert_eq!(current.read(a.path(), root), Ok(a.path().to_path_buf()));
+    }
+
+    #[test]
+    fn requests_that_waited_share_a_walk_unless_files_were_changed() {
+        let d = TestDir::new();
+        d.file("a.md", "");
+        let current = Current::default();
+        let files = |ix: &LinkIndex| ix.files.len();
+        let folder = current.folder(d.path());
+        let asked = Instant::now();
+        assert_eq!(current.read(d.path(), files), Ok(1));
+        d.file("b.md", "");
+        assert_eq!(folder.refreshed(asked).unwrap().index.files.len(), 1);
+        assert_eq!(current.read(d.path(), files), Ok(2));
+        let asked = Instant::now();
+        assert_eq!(current.change(d.path(), files), Ok(2));
+        d.file("c.md", "");
+        assert_eq!(folder.refreshed(asked).unwrap().index.files.len(), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_to_another_computer_is_not_looked_up() {
+        let d = TestDir::new();
+        let a = d.file("a.md", "[x](far/x.md)");
+        std::os::unix::fs::symlink("//evil/share", d.path().join("far")).unwrap();
+        let ix = index(&d);
+        let (link, _) = &ix.files[&a].links[0];
+        assert_eq!(ix.resolve(&a, link), None);
+        assert_eq!(ix.disk.real(&d.path().join("far/x.md")), None);
     }
 
     #[test]
@@ -676,6 +1006,73 @@ mod tests {
         d.file("x.md", "[[Page]] [[b/Page]]");
         let plan = index(&d).plan_rename(&d.path().join("a"), &d.path().join("c"));
         assert_eq!(plan.edits[0].after, "[[c/Page]] [[b/Page]]");
+    }
+
+    /// Renames and returns the files that were updated and those that failed.
+    fn renamed(d: &TestDir, old: &Path, new: &str) -> (Vec<String>, Vec<String>) {
+        let ix = index(d);
+        let new = old.with_file_name(new);
+        let counted: Vec<_> = ix.links_to_update(old, &new).into_iter().collect();
+        let plan = ix.plan_rename(old, &new);
+        fs::rename(old, &new).unwrap();
+        let (updated, failed) = plan.apply(&d.path().join("copies"));
+        let rels = |l: Vec<PathBuf>| l.iter().map(|p| walk::rel(d.path(), p)).collect();
+        let (updated, failed): (Vec<String>, Vec<String>) = (rels(updated), rels(failed));
+        for f in counted {
+            assert!(updated.contains(&f.rel) || failed.contains(&f.rel));
+        }
+        (updated, failed)
+    }
+
+    #[test]
+    fn a_wiki_link_that_cannot_name_the_new_page_stays_and_is_reported() {
+        for new in ["C# Notes.md", "Plan [draft].md", "^a.md", "a.txt"] {
+            let d = TestDir::new();
+            let old = d.file("Notes.md", "");
+            d.file("a.md", "[[Notes]] [n](Notes.md) [[Notes#Part|t]]");
+            d.file("b.md", "[[Notes|n]]");
+            d.file("C.md", "");
+            let (updated, failed) = renamed(&d, &old, new);
+            assert_eq!(
+                (updated, failed),
+                (vec!["a.md".into()], vec!["a.md".into(), "b.md".into()]),
+                "{new}"
+            );
+            assert!(d.read("a.md").starts_with("[[Notes]] [n]("), "{new}");
+            assert!(d.read("a.md").ends_with(") [[Notes#Part|t]]"), "{new}");
+            assert_eq!(d.read("b.md"), "[[Notes|n]]");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wiki_link_cannot_name_a_page_with_a_pipe() {
+        let d = TestDir::new();
+        let old = d.file("Notes.md", "");
+        d.file("b.md", "[[Notes]]");
+        assert_eq!(renamed(&d, &old, "a|b.md"), (vec![], vec!["b.md".into()]));
+        assert_eq!(d.read("b.md"), "[[Notes]]");
+    }
+
+    #[test]
+    fn the_short_name_of_a_page_avoids_a_folder_that_cannot_be_written() {
+        let d = TestDir::new();
+        d.file("docs/Page.md", "");
+        d.file("a.md", "[[docs/Page#x]] [[Page]]");
+        let (updated, failed) = renamed(&d, &d.path().join("docs"), "C# docs");
+        assert_eq!((updated.len(), failed.len()), (1, 0));
+        assert_eq!(d.read("a.md"), "[[Page#x]] [[Page]]");
+        // Another page has the same name, so the folder is needed.
+        d.file("Page.md", "");
+        d.file("a.md", "[[C# docs/Page]]");
+        d.file("b/Page.md", "");
+        d.file("b/a.md", "[[Page]]");
+        assert_eq!(renamed(&d, &d.path().join("b"), "[b]").1, [""; 0]);
+        assert_eq!(d.read("[b]/a.md"), "[[Page]]");
+        d.file("b.md", "[[c/Page]]");
+        d.file("c/Page.md", "");
+        assert_eq!(renamed(&d, &d.path().join("c"), "#c").1, ["b.md"]);
+        assert_eq!(d.read("b.md"), "[[c/Page]]");
     }
 
     #[test]

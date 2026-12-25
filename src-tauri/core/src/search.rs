@@ -4,8 +4,8 @@
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,6 @@ pub struct Limits {
     pub max_file_bytes: u64,
     pub max_matches: usize,
     pub max_matches_per_file: usize,
-    pub max_time: Duration,
 }
 
 impl Default for Limits {
@@ -39,12 +38,13 @@ impl Default for Limits {
         Self {
             walk: walk::Limits {
                 max_files: 20_000,
-                max_depth: 12,
+                max_entries: 500_000,
+                max_time: Duration::from_secs(20),
+                ..Default::default()
             },
             max_file_bytes: 4 * 1024 * 1024,
             max_matches: 2000,
             max_matches_per_file: 200,
-            max_time: Duration::from_secs(20),
         }
     }
 }
@@ -174,17 +174,10 @@ pub fn search(
     on_file: &mut dyn FnMut(FileMatches),
 ) -> Result<Summary, String> {
     let re = compile(query)?;
-    let started = Instant::now();
     let mut sum = Summary::default();
     let all = query.all_files;
     let filter = move |p: &Path| all || is_markdown(p);
     let stopped = walk::walk(root, limits.walk, cancel, &filter, &mut |path| {
-        if cancel.load(Ordering::Relaxed) {
-            return ControlFlow::Break(Stop::Cancelled);
-        }
-        if started.elapsed() > limits.max_time {
-            return ControlFlow::Break(Stop::TimeLimit);
-        }
         let len = fs::metadata(path).map_or(0, |m| m.len());
         if len > limits.max_file_bytes {
             sum.skipped_large += 1;
@@ -349,10 +342,8 @@ mod tests {
         };
         let sum = run(few, &go);
         assert_eq!((sum.matches, sum.stopped), (5, Some(Stop::MatchLimit)));
-        let quick = Limits {
-            max_time: Duration::ZERO,
-            ..Default::default()
-        };
+        let mut quick = Limits::default();
+        quick.walk.max_time = Duration::ZERO;
         assert_eq!(run(quick, &go).stopped, Some(Stop::TimeLimit));
         assert_eq!(
             run(Limits::default(), &AtomicBool::new(true)).stopped,

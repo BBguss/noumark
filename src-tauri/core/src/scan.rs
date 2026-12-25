@@ -52,6 +52,8 @@ pub struct Scan {
     pub files: Vec<Entry>,
     /// A limit was reached, so there can be more files than these.
     pub truncated: bool,
+    /// Folders below the deepest level were left out.
+    pub deeper: bool,
 }
 
 /// Lists the Markdown files under `root`, nearest folders first, so whatever a
@@ -91,6 +93,8 @@ pub fn scan(root: &Path, limits: &Limits, cancelled: impl Fn() -> bool) -> Optio
                 }
                 if depth < limits.depth {
                     queue.push_back((p, depth + 1));
+                } else {
+                    out.deeper = true;
                 }
             } else if is_markdown(&p) {
                 out.files.push(entry(root, p));
@@ -177,6 +181,21 @@ mod tests {
         let s = scan(t.path(), &limits, || false).unwrap();
         assert_eq!(rels(&s), ["a/near.md", "z.md"]);
         assert!(s.truncated);
+    }
+
+    #[test]
+    fn says_when_folders_were_too_deep() {
+        let t = TestDir::new();
+        t.file("a/b/deep.md", "");
+        for (depth, deeper) in [(1, true), (2, false)] {
+            let limits = Limits {
+                depth,
+                ..Default::default()
+            };
+            let s = scan(t.path(), &limits, || false).unwrap();
+            assert_eq!((s.files.len(), s.deeper), (usize::from(!deeper), deeper));
+            assert!(!s.truncated);
+        }
     }
 
     #[test]

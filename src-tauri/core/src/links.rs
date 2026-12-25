@@ -4,10 +4,14 @@
 //! merely showing a document must never contact another computer on the
 //! network. All checks on the text of a path come before the first access to
 //! the file system, because even asking whether `\\server\share\x` exists
-//! already contacts that server.
+//! already contacts that server. Symbolic links are read one at a time for the
+//! same reason: the system would follow them all at once.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -78,6 +82,128 @@ fn leaves_this_computer(path: &str) -> bool {
 /// shares the user opened documents from.
 pub fn allowed(path: &str, shares: &[String]) -> bool {
     !leaves_this_computer(path) || network_share(path).is_some_and(|s| shares.contains(&s))
+}
+
+/// Where a symbolic link or junction leads, without the prefixes Windows uses
+/// inside of them. `None` for a disk that is mounted in a folder.
+fn link_target(target: &str) -> Option<String> {
+    let rest = target
+        .strip_prefix(r"\\?\")
+        .or_else(|| target.strip_prefix(r"\??\"));
+    let Some(rest) = rest else {
+        return Some(target.to_string());
+    };
+    let starts = |s: &str| {
+        rest.get(..s.len())
+            .is_some_and(|r| r.eq_ignore_ascii_case(s))
+    };
+    if starts("Volume{") {
+        None
+    } else if starts(r"UNC\") {
+        Some(format!(r"\\{}", &rest[4..]))
+    } else if rest.as_bytes().get(1) == Some(&b':') {
+        Some(rest.to_string())
+    } else {
+        Some(format!(r"\\?\{rest}"))
+    }
+}
+
+/// Finds out where `path` really is, by following each symbolic link and
+/// junction on the way. `may` sees every step before the disk does; when it
+/// says no, nothing there is touched and the answer is `None`. `path` starts
+/// from the folder `real`, for which this is done.
+fn follow(mut real: PathBuf, path: &Path, may: &mut dyn FnMut(&str) -> bool) -> Option<PathBuf> {
+    // The parts that are still to go, the next one at the end.
+    fn parts(p: &Path) -> impl Iterator<Item = OsString> + '_ {
+        p.components().rev().map(|c| c.as_os_str().to_os_string())
+    }
+    let mut rest: Vec<OsString> = parts(path).collect();
+    let mut links = 0;
+    while let Some(part) = rest.pop() {
+        if part == ".." {
+            real.pop();
+            continue;
+        }
+        let next = real.join(part);
+        if !may(&next.to_string_lossy()) {
+            return None;
+        }
+        let is_link = fs::symlink_metadata(&next).is_ok_and(|m| m.is_symlink());
+        if !is_link {
+            real = next;
+            continue;
+        }
+        links += 1;
+        let target = fs::read_link(&next).ok().filter(|_| links <= 40)?;
+        let Some(target) = link_target(&target.to_string_lossy()) else {
+            real = next;
+            continue;
+        };
+        let target = real.join(target);
+        if !may(&target.to_string_lossy()) {
+            return None;
+        }
+        rest.extend(parts(&target));
+        real = PathBuf::new();
+    }
+    Some(real)
+}
+
+/// The place `path` leads to, or `None` when that may not be accessed.
+pub fn reachable(path: &Path, shares: &[String]) -> Option<PathBuf> {
+    follow(PathBuf::new(), path, &mut |p| allowed(p, shares))
+}
+
+/// The network shares a document was opened from: by its path, or because a
+/// symbolic link leads there.
+pub fn shares_of(path: &Path) -> Vec<String> {
+    let mut shares = Vec::new();
+    follow(PathBuf::new(), path, &mut |p| {
+        shares.extend(network_share(p).filter(|s| !shares.contains(s)));
+        true
+    });
+    shares
+}
+
+/// Looks for the files that links lead to, under the same rule. It remembers
+/// where folders lead, so use a new one for each piece of work.
+#[derive(Default)]
+pub struct Finder {
+    shares: Vec<String>,
+    folders: RefCell<HashMap<PathBuf, Option<PathBuf>>>,
+}
+
+impl Finder {
+    /// `opened` is the folder or document the user works with.
+    pub fn new(opened: &Path) -> Self {
+        Self {
+            shares: shares_of(opened),
+            ..Default::default()
+        }
+    }
+
+    /// Where `path` leads, whether that exists or not. `None`: elsewhere.
+    pub fn real(&self, path: &Path) -> Option<PathBuf> {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return reachable(path, &self.shares);
+        };
+        let known = self.folders.borrow().get(dir).cloned();
+        let real = known.unwrap_or_else(|| {
+            let real = reachable(dir, &self.shares);
+            let mut folders = self.folders.borrow_mut();
+            folders.insert(dir.to_path_buf(), real.clone());
+            real
+        })?;
+        follow(real, name.as_ref(), &mut |p| allowed(p, &self.shares))
+    }
+
+    pub fn exists(&self, path: &Path) -> bool {
+        self.real(path).is_some_and(|p| p.exists())
+    }
+
+    pub fn is_file(&self, path: &Path) -> bool {
+        self.real(path).is_some_and(|p| p.is_file())
+    }
 }
 
 /// Resolves `rel` as written in a document in `dir`, purely as text. A leading
@@ -176,8 +302,9 @@ pub fn resolve_link(from: &str, href: &str, shares: &[String]) -> Link {
     let Some(path) = resolve_text(&trim(&dir), &trim(&root), &percent_decode(file)) else {
         return missing(href.into());
     };
-    let own = network_share(from);
-    if !allowed(&path, shares) && (own.is_none() || network_share(&path) != own) {
+    let mut shares = shares.to_vec();
+    shares.extend(network_share(from));
+    if reachable(Path::new(&path), &shares).is_none() {
         return Link {
             kind: Kind::Network,
             path,
@@ -187,7 +314,7 @@ pub fn resolve_link(from: &str, href: &str, shares: &[String]) -> Link {
     if kind == Kind::Missing {
         // Links without an extension: [[setup]] -> setup.md
         let md = format!("{path}.md");
-        if Path::new(&md).is_file() {
+        if reachable(Path::new(&md), &shares).is_some_and(|p| p.is_file()) {
             return Link {
                 kind: Kind::Markdown,
                 path: md,
@@ -199,11 +326,11 @@ pub fn resolve_link(from: &str, href: &str, shares: &[String]) -> Link {
 
 /// Whether `path` may be handed to its default app.
 pub fn can_open(path: &str, shares: &[String]) -> bool {
-    allowed(path, shares) && kind_of(path) == Kind::Open
+    reachable(Path::new(path), shares).is_some() && kind_of(path) == Kind::Open
 }
 
 /// The MIME type of an image a document may show, or `None` if it may not.
-pub fn image_type(path: &str, shares: &[String]) -> Option<&'static str> {
+fn image_type(path: &str, shares: &[String]) -> Option<&'static str> {
     if !allowed(path, shares) || odd_name(path) {
         return None;
     }
@@ -212,6 +339,16 @@ pub fn image_type(path: &str, shares: &[String]) -> Option<&'static str> {
         .iter()
         .find(|(e, _)| *e == ext)
         .map(|(_, mime)| *mime)
+}
+
+/// An image a document may show, with its MIME type.
+pub fn read_image(path: &str, shares: &[String]) -> Option<(&'static str, Vec<u8>)> {
+    let mime = image_type(path, shares)?;
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return None;
+    }
+    Some((mime, fs::read(reachable(path, shares)?).ok()?))
 }
 
 /// URLs that may be handed to the system. Everything else needs a file check.
@@ -288,6 +425,7 @@ mod tests {
             assert_ne!(l.kind, Kind::Open, "{href}");
         }
         assert!(!can_open(r"\\evil\share\a.pdf", &[]));
+        assert_eq!(reachable(Path::new(r"\\evil\share\a.pdf"), &[]), None);
         assert_eq!(image_type(r"\\evil\share\a.png", &[]), None);
     }
 
@@ -343,6 +481,73 @@ mod tests {
         for no in [r"C:\x\secret.txt", r"C:\x\a", r"C:\x\a.png:b"] {
             assert_eq!(image_type(no, &[]), None, "{no}");
         }
+    }
+
+    #[test]
+    fn targets_of_links_as_windows_stores_them() {
+        for (stored, target) in [
+            (r"\??\C:\x", Some(r"C:\x")),
+            (r"\\?\C:\x", Some(r"C:\x")),
+            (r"\??\UNC\evil\share\x", Some(r"\\evil\share\x")),
+            (r"\\?\unc\evil\share\x", Some(r"\\evil\share\x")),
+            (r"\??\Volume{6a1b}\", None),
+            (r"\??\GLOBALROOT\x", Some(r"\\?\GLOBALROOT\x")),
+            (r"\\evil\share", Some(r"\\evil\share")),
+            (r"..\x", Some(r"..\x")),
+        ] {
+            assert_eq!(link_target(stored).as_deref(), target, "{stored}");
+        }
+        assert!(!allowed(r"\\?\GLOBALROOT\x", &[]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_does_not_lead_to_another_computer() {
+        use std::os::unix::fs::symlink;
+        let t = TestDir::new();
+        let doc = t.file("a.md", "");
+        t.file("img/x.png", "pixels");
+        t.file("img/x.pdf", "");
+        let link = |target: &str, name: &str| {
+            symlink(target, t.path().join(name)).unwrap();
+        };
+        link("img", "near");
+        link("near/../img/x.png", "x.png");
+        link("//evil/share", "far");
+        link("far", "farther");
+        link("//evil/share/x.png", "far.png");
+        link("loop.png", "loop.png");
+        let path = |name: &str| t.path().join(name).to_string_lossy().into_owned();
+        let kind = |name: &str| resolve_link(doc.to_str().unwrap(), name, &[]).kind;
+
+        for name in ["img/x.png", "near/x.png", "x.png"] {
+            let image = read_image(&path(name), &[]);
+            assert_eq!(image, Some(("image/png", b"pixels".to_vec())), "{name}");
+        }
+        assert_eq!(kind("near/x.pdf"), Kind::Open);
+        for name in ["far.png", "far/x.png", "farther/x.png", "loop.png"] {
+            assert_eq!(reachable(Path::new(&path(name)), &[]), None, "{name}");
+            assert_eq!(read_image(&path(name), &[]), None, "{name}");
+            assert_eq!(kind(name), Kind::Network, "{name}");
+            assert!(!can_open(&path(name), &[]), "{name}");
+        }
+        let near = Finder::new(t.path());
+        for name in ["img/x.png", "near/x.png", "x.png", "near"] {
+            assert!(near.exists(&t.path().join(name)), "{name}");
+        }
+        assert!(!near.is_file(&t.path().join("near")));
+        assert!(!near.exists(&t.path().join("gone.png")));
+        assert!(near.real(&t.path().join("gone.png")).is_some());
+        for name in ["far.png", "far/x.png", "far"] {
+            assert_eq!(near.real(&t.path().join(name)), None, "{name}");
+        }
+        let far = Finder::new(&t.path().join("farther"));
+        assert!(far.real(&t.path().join("far/x.png")).is_some());
+        // It may when a document on that share was opened, also through a link.
+        let opened = shares_of(&t.path().join("farther/a.md"));
+        assert_eq!(opened, [r"\\evil\share"]);
+        assert!(reachable(Path::new(&path("far/x.png")), &opened).is_some());
+        assert_eq!(shares_of(&doc), [""; 0]);
     }
 
     #[test]

@@ -48,7 +48,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Security
 
 - Links in a document no longer start programs, scripts or shortcuts; these are shown in their folder instead.
-- Documents can no longer reach other computers through network paths in links or images.
+- Documents can no longer reach other computers through network paths in links or images, also not through a symbolic link.
 - Inline styles and forms in a document's HTML are removed, and it can't look like or open parts of the app.
 
 ### Fixed

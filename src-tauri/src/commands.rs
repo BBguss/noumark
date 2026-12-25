@@ -6,15 +6,14 @@
 //! folder never holds up the window or other commands.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::sync::Once;
 use std::time::Duration;
 
 use noumark_core::check::{self, Checker, FileReport, Report};
 use noumark_core::drafts::{Draft, DraftInfo, Drafts};
 use noumark_core::files::{self, Renamed};
-use noumark_core::history::{self, History, Keep, Policy, Version};
-use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
+use noumark_core::history::{self, History, Keep, Policy, Saved, Version};
+use noumark_core::index::{self, Affected, Backlink};
 use noumark_core::jobs::Jobs;
 use noumark_core::paths::percent_decode;
 use noumark_core::probe::Probe;
@@ -28,7 +27,7 @@ type Res<T> = Result<T, String>;
 
 pub struct Features {
     jobs: Jobs,
-    index: Mutex<LinkIndex>,
+    index: index::Current,
     history: History,
     drafts: Drafts,
     clean_history: Once,
@@ -44,7 +43,7 @@ impl Features {
             .join(identifier);
         Self {
             jobs: Jobs::default(),
-            index: Mutex::default(),
+            index: index::Current::default(),
             history: History::new(&dir, Policy::default()),
             drafts: Drafts::new(&dir),
             clean_history: Once::new(),
@@ -56,11 +55,9 @@ impl Features {
         self.drafts.copies()
     }
 
-    /// The link index, brought up to date with the folder.
-    fn index(&self, root: &str) -> MutexGuard<'_, LinkIndex> {
-        let mut index = self.index.lock().unwrap_or_else(PoisonError::into_inner);
-        index.refresh(Path::new(root), &AtomicBool::new(false));
-        index
+    /// Ends the work on the links of any other folder.
+    pub fn folder_opened(&self, root: &str) {
+        self.index.open(Path::new(root));
     }
 }
 
@@ -102,7 +99,7 @@ pub async fn draft_discard(app: AppHandle, id: String) -> Res<()> {
 // ───────── version history ─────────
 
 /// `before` is what the file held before this save, and `keep` the settings for
-/// how much to store.
+/// how much to store. The answer tells what became of both texts.
 #[tauri::command]
 pub async fn history_save(
     app: AppHandle,
@@ -111,7 +108,7 @@ pub async fn history_save(
     before: Option<String>,
     manual: bool,
     keep: Keep,
-) -> Res<bool> {
+) -> Res<Saved> {
     run(app, move |f| {
         let now = fsutil::now_ms();
         f.history.set_keep(keep);
@@ -211,20 +208,36 @@ pub async fn check_document(
     source: String,
 ) -> Res<Report> {
     run(app, move |f| {
-        let index = f.index(&root);
-        Ok(Checker::new(Path::new(&root), index.pages()).check(Path::new(&path), &source))
+        let root = Path::new(&root);
+        f.index.read(root, |index| {
+            Checker::new(root, index.pages()).check(Path::new(&path), &source)
+        })
     })
     .await
 }
 
 // ───────── wiki links and backlinks ─────────
 
-#[tauri::command]
-pub async fn backlinks(app: AppHandle, root: String, path: String) -> Res<Vec<Backlink>> {
-    run(app, move |f| Ok(f.index(&root).backlinks(Path::new(&path)))).await
+#[derive(Serialize)]
+pub struct Backlinks {
+    links: Vec<Backlink>,
+    /// False when some files of the folder were not looked at.
+    complete: bool,
 }
 
-/// The file a `[[page]]` in `from` leads to.
+#[tauri::command]
+pub async fn backlinks(app: AppHandle, root: String, path: String) -> Res<Backlinks> {
+    run(app, move |f| {
+        f.index.read(Path::new(&root), |index| Backlinks {
+            links: index.backlinks(Path::new(&path)),
+            complete: index.complete(),
+        })
+    })
+    .await
+}
+
+/// The file a `[[page]]` in `from` leads to. Null: there is no such page. When
+/// that isn't sure, because the folder is too large, it is an error.
 #[tauri::command]
 pub async fn resolve_wiki(
     app: AppHandle,
@@ -233,12 +246,8 @@ pub async fn resolve_wiki(
     page: String,
 ) -> Res<Option<String>> {
     run(app, move |f| {
-        let (name, _) = index::split_wiki(&page);
-        let index = f.index(&root);
-        Ok(index
-            .pages()
-            .find(Path::new(&from), name)
-            .map(|p| text(p.to_path_buf())))
+        let find = |index: &index::LinkIndex| index.page(Path::new(&from), &page);
+        Ok(f.index.read(Path::new(&root), find)??.map(text))
     })
     .await
 }
@@ -281,7 +290,8 @@ pub async fn paths_exist(app: AppHandle, paths: Vec<String>) -> Res<Vec<Option<b
 #[derive(Serialize)]
 pub struct RenamePreview {
     path: String,
-    links: Vec<FileCount>,
+    #[serde(flatten)]
+    affected: Affected,
 }
 
 /// What renaming a file or folder would do: the new path and the files with
@@ -295,9 +305,10 @@ pub async fn rename_preview(
 ) -> Res<RenamePreview> {
     run(app, move |f| {
         let path = Path::new(&path);
-        let target = files::rename_target(path, &name, Path::new(&root))?;
+        let root = Path::new(&root);
+        let target = files::rename_target(path, &name, root)?;
         Ok(RenamePreview {
-            links: f.index(&root).links_to_update(path, &target),
+            affected: f.index.read(root, |index| index.affected(path, &target))?,
             path: text(target),
         })
     })
@@ -316,27 +327,28 @@ pub async fn rename_file(
     run(app.clone(), move |f| {
         f.history.set_keep(keep);
         let path = Path::new(&path);
-        let index = f.index(&root);
-        let watched = path
-            .is_dir()
-            .then(|| crate::stop_watching(&app, path))
-            .flatten();
-        let now = fsutil::now_ms();
-        let result = files::rename_document(
-            &index,
-            &f.history,
-            &f.copies(),
-            path,
-            &name,
-            update_links,
-            now,
-        );
-        if let Some(doc) = watched {
-            let new = result.as_ref().map_or(path, |r| Path::new(&r.path));
-            let doc = fsutil::moved(&doc, path, new).unwrap_or(doc);
-            let _ = crate::watch(&app, doc);
-        }
-        result
+        f.index.change(Path::new(&root), |index| {
+            let watched = path
+                .is_dir()
+                .then(|| crate::stop_watching(&app, path))
+                .flatten();
+            let now = fsutil::now_ms();
+            let result = files::rename_document(
+                index,
+                &f.history,
+                &f.copies(),
+                path,
+                &name,
+                update_links,
+                now,
+            );
+            if let Some(doc) = watched {
+                let new = result.as_ref().map_or(path, |r| Path::new(&r.path));
+                let doc = fsutil::moved(&doc, path, new).unwrap_or(doc);
+                let _ = crate::watch(&app, doc);
+            }
+            result
+        })?
     })
     .await
 }

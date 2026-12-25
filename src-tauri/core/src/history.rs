@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error;
+use crate::error::{self, from_io};
 use crate::fsutil::{moved, path_key, write_atomic};
 
 /// The limits the user can change.
@@ -93,6 +93,24 @@ pub struct Version {
     pub time: u64,
     pub kind: Kind,
     pub size: u64,
+}
+
+/// What became of a text that was offered to the history.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Fate {
+    /// It is in the history, from now or from before.
+    Kept,
+    /// The history is switched off.
+    Off,
+    TooLarge,
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Saved {
+    pub text: Fate,
+    /// The text from before the save. `None` when there was none.
+    pub before: Option<Fate>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -200,7 +218,7 @@ impl History {
 
     /// Stores a version. `before` is what the file held before this save; it is
     /// stored too when it is not in the history yet, so the state from before
-    /// the first edit is never lost. Returns whether anything was stored.
+    /// the first edit is never lost.
     pub fn save(
         &self,
         path: &Path,
@@ -208,20 +226,28 @@ impl History {
         before: Option<&str>,
         kind: Kind,
         now: u64,
-    ) -> Result<bool, String> {
-        let off = self.keep().versions == 0;
-        if off || content.len() as u64 > self.policy.max_version_bytes {
-            return Ok(false);
+    ) -> Result<Saved, String> {
+        let fate = |text: &str| match text.len() as u64 {
+            _ if self.keep().versions == 0 => Fate::Off,
+            size if size > self.policy.max_version_bytes => Fate::TooLarge,
+            _ => Fate::Kept,
+        };
+        let saved = Saved {
+            text: fate(content),
+            before: before.filter(|t| !t.is_empty()).map(fate),
+        };
+        if saved.text != Fate::Kept && saved.before != Some(Fate::Kept) {
+            return Ok(saved);
         }
         let dir = self.doc_dir(path);
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        fs::create_dir_all(&dir).map_err(|e| from_io(&e))?;
         if read_doc(&dir).is_none() {
             let doc = Doc {
                 v: 1,
                 path: path.to_string_lossy().into_owned(),
             };
             let json = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
-            write_atomic(&dir.join("doc.json"), &json).map_err(|e| e.to_string())?;
+            write_atomic(&dir.join("doc.json"), &json).map_err(|e| from_io(&e))?;
         }
         let versions = Self::versions(&dir);
         let is = |v: &Version, text: &str| {
@@ -230,15 +256,15 @@ impl History {
         };
         let mut latest = versions.first().cloned();
         let mut time = now.max(latest.as_ref().map_or(0, |v| v.time + 1));
-        let mut stored = false;
-        if let Some(text) =
-            before.filter(|t| t.len() as u64 <= self.policy.max_version_bytes && !t.is_empty())
-        {
+        if let Some(text) = before.filter(|_| saved.before == Some(Fate::Kept)) {
             if text != content && !latest.as_ref().is_some_and(|v| is(v, text)) {
                 latest = Some(self.write(&dir, time, Kind::Original, text)?);
                 time += 1;
-                stored = true;
             }
+        }
+        if saved.text != Fate::Kept {
+            self.trim_doc(&dir, now);
+            return Ok(saved);
         }
         if let Some(v) = &latest {
             if is(v, content) {
@@ -246,7 +272,7 @@ impl History {
                     // Same text, but now it must not be merged away.
                     let _ = fs::rename(dir.join(&v.id), dir.join(name(v.time, Kind::Manual)));
                 }
-                return Ok(stored);
+                return Ok(saved);
             }
         }
         self.write(&dir, time, kind, content)?;
@@ -257,7 +283,7 @@ impl History {
             let _ = fs::rename(dir.join(name(time, kind)), dir.join(name(v.time, kind)));
         }
         self.trim_doc(&dir, now);
-        Ok(true)
+        Ok(saved)
     }
 
     fn merges(&self, v: &Version, now: u64) -> bool {
@@ -266,7 +292,7 @@ impl History {
 
     fn write(&self, dir: &Path, time: u64, kind: Kind, text: &str) -> Result<Version, String> {
         let id = name(time, kind);
-        write_atomic(&dir.join(&id), text.as_bytes()).map_err(|e| e.to_string())?;
+        write_atomic(&dir.join(&id), text.as_bytes()).map_err(|e| from_io(&e))?;
         Ok(Version {
             id,
             time,
@@ -336,20 +362,32 @@ impl History {
     }
 
     fn move_doc(&self, old: &Path, new: &Path) -> Result<(), String> {
-        let from = self.doc_dir(old);
         if path_key(old) == path_key(new) {
             return Ok(());
         }
-        // Versions of an older file at the new path would mix with these.
-        self.forget(new)?;
-        let to = self.doc_dir(new);
-        fs::rename(&from, &to).map_err(|e| e.to_string())?;
+        let (from, to) = (self.doc_dir(old), self.doc_dir(new));
+        // The versions of an earlier file at the new path join these: they may
+        // be all that is left of it.
+        for (i, v) in Self::versions(&to).into_iter().enumerate() {
+            // The next automatic save must not replace its last version.
+            let kind = match v.kind {
+                Kind::Auto if i == 0 => Kind::Manual,
+                kind => kind,
+            };
+            let mut time = v.time;
+            while from.join(name(time, kind)).exists() {
+                time += 1;
+            }
+            fs::rename(to.join(&v.id), from.join(name(time, kind))).map_err(|e| from_io(&e))?;
+        }
+        remove_doc(&to)?;
+        fs::rename(&from, &to).map_err(|e| from_io(&e))?;
         let doc = Doc {
             v: 1,
             path: new.to_string_lossy().into_owned(),
         };
         let json = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
-        write_atomic(&to.join("doc.json"), &json).map_err(|e| e.to_string())
+        write_atomic(&to.join("doc.json"), &json).map_err(|e| from_io(&e))
     }
 
     /// Deletes all versions of a document.
@@ -379,7 +417,7 @@ fn remove_doc(dir: &Path) -> Result<(), String> {
             result = result.and(fs::remove_file(e.path()));
         }
     }
-    result.map_err(|e| error::from_io(&e))?;
+    result.map_err(|e| from_io(&e))?;
     let _ = fs::remove_file(dir.join("doc.json"));
     let _ = fs::remove_dir(dir);
     Ok(())
@@ -445,10 +483,11 @@ mod tests {
         let d = TestDir::new();
         let h = History::new(d.path(), Policy::default());
         let p = Path::new("/n/a.md");
-        assert!(h.save(p, "a", None, Kind::Manual, T).unwrap());
-        assert!(!h.save(p, "a", Some("a"), Kind::Manual, T + 1).unwrap());
+        h.save(p, "a", None, Kind::Manual, T).unwrap();
+        h.save(p, "a", Some("a"), Kind::Manual, T + 1).unwrap();
+        assert_eq!(h.list(p).len(), 1);
         auto(&h, p, "a", "b", T + 2);
-        assert!(!h.save(p, "b", Some("b"), Kind::Manual, T + 3).unwrap());
+        h.save(p, "b", Some("b"), Kind::Manual, T + 3).unwrap();
         auto(&h, p, "b", "c", T + 4);
         let kinds: Vec<_> = h.list(p).iter().map(|v| v.kind).collect();
         assert_eq!(kinds, [Kind::Auto, Kind::Manual, Kind::Manual]);
@@ -492,9 +531,10 @@ mod tests {
         h.save(p, &"y".repeat(20), None, Kind::Manual, T + 11)
             .unwrap();
         assert_eq!(h.list(p).len(), 1);
-        assert!(!h
-            .save(p, &"z".repeat(21), None, Kind::Manual, T + 12)
-            .unwrap());
+        let large = "z".repeat(21);
+        let saved = h.save(p, &large, None, Kind::Manual, T + 12).unwrap();
+        assert_eq!(saved.text, Fate::TooLarge);
+        assert_eq!(h.list(p).len(), 1);
         h.save(p, "new", None, Kind::Manual, T + 40 * DAY).unwrap();
         assert_eq!(texts(&h, p), [(Kind::Manual, "new".into())]);
     }
@@ -511,11 +551,11 @@ mod tests {
         }
         assert_eq!(h.list(p).len(), 50);
         keep(0, 30);
-        assert_eq!(save(60), Ok(false));
+        assert_eq!(save(60).unwrap().text, Fate::Off);
         h.clean(T + 61);
         assert_eq!(h.list(p).len(), 50);
         keep(20, 30);
-        assert_eq!(save(61), Ok(true));
+        assert_eq!(save(61).unwrap().text, Fate::Kept);
         assert_eq!(h.list(p).len(), 20);
         keep(0, 30);
         h.clean(T + 31 * DAY);
@@ -530,6 +570,47 @@ mod tests {
     }
 
     #[test]
+    fn a_save_tells_what_became_of_each_text() {
+        let d = TestDir::new();
+        let policy = Policy {
+            max_version_bytes: 5,
+            ..Default::default()
+        };
+        let h = History::new(d.path(), policy);
+        let p = Path::new("/n/a.md");
+        let save = |text: &str, before: Option<&str>| {
+            let saved = h.save(p, text, before, Kind::Manual, T).unwrap();
+            (saved.text, saved.before)
+        };
+        assert_eq!(save("one", None), (Fate::Kept, None));
+        assert_eq!(save("one", Some("")), (Fate::Kept, None));
+        assert_eq!(save("two", Some("one")), (Fate::Kept, Some(Fate::Kept)));
+        assert_eq!(h.list(p).len(), 2);
+        assert_eq!(save("too large", None), (Fate::TooLarge, None));
+        assert_eq!(h.list(p).len(), 2);
+        // The text from before the first edit counts on its own.
+        let kept = Some(Fate::Kept);
+        assert_eq!(save("too large", Some("three")), (Fate::TooLarge, kept));
+        assert_eq!(texts(&h, p)[0], (Kind::Original, "three".into()));
+        let large = Some(Fate::TooLarge);
+        assert_eq!(save("four", Some("too large")), (Fate::Kept, large));
+        assert_eq!(h.list(p).len(), 4);
+
+        let saved = h.save(p, "large", Some("one"), Kind::Auto, T).unwrap();
+        let json = serde_json::to_value(saved).unwrap();
+        assert_eq!(json, serde_json::json!({"text": "kept", "before": "kept"}));
+        assert_eq!(serde_json::to_value(Fate::TooLarge).unwrap(), "tooLarge");
+        h.set_keep(Keep {
+            versions: 0,
+            days: 30,
+        });
+        assert_eq!(save("five", Some("six")), (Fate::Off, Some(Fate::Off)));
+        // No folder to keep it in.
+        let h = History::new(&d.file("file", ""), Policy::default());
+        assert!(h.save(p, "one", None, Kind::Manual, T).is_err());
+    }
+
+    #[test]
     fn clearing_leaves_nothing_of_any_document() {
         let d = TestDir::new();
         let h = History::new(d.path(), Policy::default());
@@ -541,7 +622,8 @@ mod tests {
         fs::write(h.doc_dir(a).join(".x.md.1-1.tmp"), "text").unwrap();
         assert_eq!(h.clear(), Ok(()));
         assert_eq!(fs::read_dir(d.path().join("history")).unwrap().count(), 0);
-        assert!(h.save(a, "new", None, Kind::Auto, T + 1).unwrap());
+        h.save(a, "new", None, Kind::Auto, T + 1).unwrap();
+        assert_eq!(h.list(a).len(), 1);
     }
 
     #[test]
@@ -575,13 +657,35 @@ mod tests {
         let h = History::new(d.path(), Policy::default());
         let (a, b) = (Path::new("/n/a.md"), Path::new("/n/b.md"));
         h.save(a, "a", None, Kind::Manual, T).unwrap();
-        h.save(b, "stale", None, Kind::Manual, T).unwrap();
         h.renamed(a, b).unwrap();
         assert!(h.list(a).is_empty());
         assert_eq!(texts(&h, b), [(Kind::Manual, "a".into())]);
         h.renamed(Path::new("/n/none.md"), a).unwrap();
         h.forget(b).unwrap();
         assert!(h.list(b).is_empty());
+    }
+
+    #[test]
+    fn a_rename_keeps_the_history_of_an_earlier_file_with_that_name() {
+        let d = TestDir::new();
+        let h = History::new(d.path(), Policy::default());
+        let (a, b) = (Path::new("/n/a.md"), Path::new("/n/b.md"));
+        h.save(b, "earlier 1", None, Kind::Manual, T).unwrap();
+        h.save(b, "earlier 2", None, Kind::Auto, T + 5).unwrap();
+        h.save(a, "a 1", None, Kind::Manual, T).unwrap();
+        h.save(a, "a 2", None, Kind::Manual, T + 1).unwrap();
+        h.renamed(a, b).unwrap();
+        assert!(h.list(a).is_empty());
+        let all = |p| {
+            let mut all: Vec<_> = texts(&h, p).into_iter().map(|t| t.1).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(all(b), ["a 1", "a 2", "earlier 1", "earlier 2"]);
+        // Also after the next automatic save, which merges with recent ones.
+        h.save(b, "a 3", None, Kind::Auto, T + 6).unwrap();
+        assert_eq!(all(b), ["a 1", "a 2", "a 3", "earlier 1", "earlier 2"]);
+        assert_eq!(fs::read_dir(d.path().join("history")).unwrap().count(), 1);
     }
 
     #[test]
