@@ -3,7 +3,7 @@ members = ["core"]
 
 [package]
 name = "noumark"
-version = "0.1.0"
+version = "0.2.0"
 description = "Noumark - a fast, beautiful Markdown reader & editor for Windows"
 authors = ["Bbguss"]
 license = "MIT"

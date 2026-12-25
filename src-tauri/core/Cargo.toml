@@ -1,6 +1,6 @@
 [package]
 name = "noumark-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "The parts of Noumark that need no window: files, encodings, links and folders"
 license = "MIT"
 edition = "2021"
