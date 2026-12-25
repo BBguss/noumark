@@ -3,7 +3,7 @@
 
 /** Pictures and diagrams of a rendered document, in reading order. */
 export function mediaList(root) {
-  return [...root.querySelectorAll('img[src], .mermaid svg')]
+  return [...root.querySelectorAll('img[src]:not([hidden]), .mermaid svg')]
     .filter((el) => el.tagName !== 'IMG' || !el.closest('.mermaid'))
     .map((el) => {
       const image = el.tagName === 'IMG';

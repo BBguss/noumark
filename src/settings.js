@@ -34,7 +34,7 @@ const toggle = (key, label) =>
   `<label class="toggle"><span>${label}</span><input type="checkbox" data-check="${key}"><i></i></label>`;
 
 function buildSettings() {
-  $('.settings-card').innerHTML = `
+  $('#settings .settings-card').innerHTML = `
     <header class="set-head"><span>${icon('settings', 16)}${t('settings.title')}</span><button class="icon-btn sm" data-close title="${t('settings.close')}">${icon('x', 15)}</button></header>
     <div class="set-body">
       <section>
@@ -78,7 +78,7 @@ function buildSettings() {
 
 /** Builds the panel again, in the current language, if it was ever opened. */
 export function rebuildSettings() {
-  const card = $('.settings-card');
+  const card = $('#settings .settings-card');
   if (!card.firstChild) return;
   const { set, val } = document.activeElement?.dataset ?? {};
   buildSettings();
@@ -87,7 +87,7 @@ export function rebuildSettings() {
 
 /** Reflects the current preferences in the settings panel controls. */
 export function syncSettings() {
-  const card = $('.settings-card');
+  const card = $('#settings .settings-card');
   if (!card.firstChild) return;
   for (const b of card.querySelectorAll('[data-set]')) b.classList.toggle('on', String(prefs[b.dataset.set]) === b.dataset.val);
   card.querySelector('[data-accent-custom]').classList.toggle('on', prefs.accent === 'custom');
@@ -106,7 +106,7 @@ export function syncSettings() {
 }
 
 export function openSettings() {
-  if (!$('.settings-card').firstChild) buildSettings();
+  if (!$('#settings .settings-card').firstChild) buildSettings();
   $('#settings').hidden = false;
   app.classList.add('settings-open');
   syncSettings();

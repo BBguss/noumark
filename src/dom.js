@@ -22,6 +22,15 @@ export function setText(ta, text) {
 export const escapeHtml = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/**
+ * The element of the document with this id or anchor name. The sanitiser gives
+ * them all a prefix, so they can't collide with the ids of the app itself.
+ */
+export function docTarget(id) {
+  const name = id.startsWith('user-content-') ? id : `user-content-${id}`;
+  return document.getElementById(name) ?? document.getElementsByName(name)[0];
+}
+
 let toastTimer;
 export function toast(msg) {
   const t = $('#toast');

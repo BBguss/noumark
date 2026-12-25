@@ -53,5 +53,5 @@ test('a click opens the page the core finds, at its heading', async () => {
   first.click();
   await until(() => app.state.path === 'C:\\n\\sub\\Other.md');
   expect(app.called('resolve_wiki')[0]).toEqual({ root: 'C:\\n', from: 'C:\\n\\a.md', page: 'Nothing' });
-  await until(() => app.$('#part-two').classList.contains('flash'));
+  await until(() => app.$('#user-content-part-two').classList.contains('flash'));
 });

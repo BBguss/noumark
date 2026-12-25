@@ -9,6 +9,8 @@ const text = [
   '- [x] done',
   '$x^2$ and [[My page#Part one|there]] and [b](b.md)',
   '> [!TIP]\n> Text',
+  '[up](#title-)',
+  '<picture><source media="(prefers-color-scheme: dark)" srcset="dark.png 2x"><source media="(prefers-color-scheme: light)" srcset="light.png"><img src="light.png" alt="logo"></picture>',
 ].join('\n\n');
 
 async function exported(o = {}) {
@@ -29,6 +31,10 @@ test('the page has everything inside and says what is missing', async () => {
   expect(page.title).toBe('A <title>');
   expect(page.documentElement.dataset.theme).toBe('dark');
   expect(page.documentElement.style.getPropertyValue('--bg')).toBe('#121215');
+  // Of a picture for two colour schemes, only the one on the page is taken.
+  const sources = page.querySelectorAll('source');
+  expect(sources).toHaveLength(1);
+  expect(sources[0].getAttribute('srcset')).toMatch(/^data:image\/png;base64,\S+ 2x$/);
   // The open document itself is not touched.
   expect(app.$('#doc .code-copy')).not.toBeNull();
 });
@@ -46,7 +52,8 @@ test('formulas become MathML, and links between pages keep working', async () =>
   const math = page.querySelector('math');
   expect(math.textContent.replace(/\s/g, '')).toBe('x2');
   expect(page.querySelector('.katex')).toBeNull();
-  expect([...page.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['My%20page.md#Part%20one', 'b.md']);
+  expect(page.getElementById('title-').tagName).toBe('H1');
+  expect([...page.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['My%20page.md#part-one', 'b.md', '#title-']);
 });
 
 test('only the rules for documents are taken from the style sheets', async () => {

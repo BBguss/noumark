@@ -2,6 +2,7 @@
 // are inside, formulas are MathML, and it contains no scripts.
 
 import { escapeHtml } from '../dom.js';
+import { slugify } from '../md.js';
 import { images } from './api.js';
 import { withExtension } from './saveas.js';
 import { splitWiki } from './wikilinks.js';
@@ -39,28 +40,29 @@ math[display="block"] { margin: 1em 0; overflow-x: auto; }
 @page { margin: 18mm 16mm; }
 @media print { .markdown { max-width: none; padding: 0; } .markdown pre { white-space: pre-wrap; } }`;
 
-/** The file a page address of a local picture stands for (see md.js), or null. */
-function localPath(src) {
-  const m = src.match(/^(?:https?:\/\/docimg\.localhost|docimg:\/\/localhost)\/([^?#]*)/);
-  return m && decodeURIComponent(m[1]);
-}
+// Page addresses of local pictures (see md.js), on their own or in a srcset.
+const LOCAL = /(?:https?:\/\/docimg\.localhost|docimg:\/\/localhost)\/([^\s?#]*[^\s?#,])/g;
 
 async function embedImages(doc, load) {
-  const missing = [];
-  const cache = new Map();
-  for (const img of doc.querySelectorAll('img')) {
-    img.removeAttribute('loading');
-    const path = localPath(img.getAttribute('src') ?? '');
-    if (!path) continue; // from the web, which stays a link, or blocked
-    if (!cache.has(path)) cache.set(path, await load(path).catch(() => null));
-    const uri = cache.get(path);
-    if (uri) img.setAttribute('src', uri);
-    else {
-      img.removeAttribute('src');
-      if (!missing.includes(path)) missing.push(path);
+  // Pictures for the other colour scheme are never shown in this file.
+  for (const el of doc.querySelectorAll('img[hidden], source[media="not all"]')) el.remove();
+  const found = new Map();
+  const attrs = [...doc.querySelectorAll('img, source')].flatMap((el) =>
+    ['src', 'srcset'].filter((name) => el.hasAttribute(name)).map((name) => ({ el, name, value: el.getAttribute(name) })),
+  );
+  for (const { value } of attrs) {
+    for (const [, path] of value.matchAll(LOCAL)) {
+      if (!found.has(path)) found.set(path, await load(decodeURIComponent(path)).catch(() => null));
     }
   }
-  return missing;
+  for (const { el, name, value } of attrs) {
+    // From the web, which stays a link, or a file that could not be read.
+    if ([...value.matchAll(LOCAL)].every(([, path]) => found.get(path))) el.setAttribute(name, value.replace(LOCAL, (_, path) => found.get(path)));
+    else if (el.nodeName === 'SOURCE') el.remove();
+    else el.removeAttribute(name);
+  }
+  for (const img of doc.querySelectorAll('img')) img.removeAttribute('loading');
+  return [...found].filter(([, uri]) => !uri).map(([path]) => decodeURIComponent(path));
 }
 
 /** Leaves only what a reader needs of the rendered document. */
@@ -75,11 +77,15 @@ function clean(doc) {
   }
   for (const a of doc.querySelectorAll('a.wikilink')) {
     const { page, heading } = splitWiki(decodeURIComponent(a.getAttribute('href')));
-    a.setAttribute('href', (page && encodeURI(withExtension(page))) + (heading && `#${encodeURIComponent(heading)}`));
+    a.setAttribute('href', (page && encodeURI(withExtension(page))) + (heading && `#${encodeURIComponent(slugify(heading))}`));
   }
   for (const box of doc.querySelectorAll('input')) box.setAttribute('disabled', '');
   for (const el of doc.querySelectorAll('*')) {
-    for (const { name } of [...el.attributes]) if (/^data-(?!label$)|^on/.test(name)) el.removeAttribute(name);
+    for (const { name, value } of [...el.attributes]) {
+      if (/^data-(?!label$)|^on/.test(name)) el.removeAttribute(name);
+      // The prefix keeps ids apart from those of the app; here links need them bare.
+      else if (value.includes('user-content-')) el.setAttribute(name, value.replace(/^user-content-|(?<=url\(#)user-content-/g, ''));
+    }
     el.classList.remove('wide', 'flash', 'lit');
     if (!el.getAttribute('class')) el.removeAttribute('class');
     el.style?.removeProperty('--w');

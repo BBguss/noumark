@@ -13,8 +13,9 @@ import { t } from './strings.js';
 export function renderDoc({ flash = false } = {}) {
   if (!state.path) return;
   fmtbar?.hide();
-  const { html, toc, words } = render(state.source, { dir: dirname(state.path) });
+  const { html, toc, words } = render(state.source, { dir: dirname(state.path), root: state.docRoot, dark: isDark() });
   docEl.innerHTML = html;
+  state.rendered = state.source;
   state.toc = toc;
 
   const lines = sourceLines();

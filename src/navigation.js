@@ -4,7 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { errorText, links } from './core/api.js';
 import { splitWiki } from './core/wikilinks.js';
 import { openFile } from './document.js';
-import { $, scroller, toast } from './dom.js';
+import { $, docTarget, scroller, toast } from './dom.js';
+import { slugify } from './md.js';
 import { basename, decodeUri } from './paths.js';
 import { state } from './state.js';
 import { t } from './strings.js';
@@ -28,11 +29,24 @@ async function step(from, to) {
 export const goBack = () => step(state.back, state.fwd);
 export const goForward = () => step(state.fwd, state.back);
 
+const loose = (id) => id.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Other tools make slightly different anchors for the same heading. */
+function similarHeading(id) {
+  const h = loose(id) && state.toc.find((h) => loose(h.id) === loose(id));
+  return h && docTarget(h.id);
+}
+
 export function scrollToId(id, smooth = true) {
-  const el = document.getElementById(id);
-  if (!el) return;
+  const behavior = smooth ? 'smooth' : 'auto';
+  const el = docTarget(id) || similarHeading(id);
+  if (!el) {
+    if (!id || id === 'top') scroller.scrollTo({ top: 0, behavior });
+    else toast(t('link.noHeading', { name: id }));
+    return;
+  }
   const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 20;
-  scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  scroller.scrollTo({ top, behavior });
   el.classList.remove('flash');
   void el.offsetWidth;
   el.classList.add('flash');
@@ -59,12 +73,7 @@ export async function handleLink(href) {
 /** Opens the page of a wiki link, wherever it is in the folder. */
 export async function followWiki(href) {
   const { page, heading } = splitWiki(decodeUri(href ?? ''));
-  // The outline has the id of every heading; its text is what the link names.
-  const jump = () => {
-    const same = (text) => text.trim().toLowerCase() === heading.toLowerCase();
-    const entry = heading && state.toc.find((h) => same(h.text));
-    if (entry) scrollToId(entry.id, !page);
-  };
+  const jump = () => heading && scrollToId(slugify(heading), !page);
   if (!page) return jump();
   if (!state.path || !state.root) return;
   try {

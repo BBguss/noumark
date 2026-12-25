@@ -512,42 +512,39 @@ impl Scanner<'_> {
 
 // ───────── headings ─────────
 
-/// Same result as `slugify` in `src/md.js`.
+/// Same result as `slugify` in `src/md.js`: the anchor GitHub gives a heading.
 pub fn slugify(text: &str) -> String {
-    let kept: String = text
-        .to_lowercase()
-        .trim()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-')
-        .collect();
-    let mut out = String::new();
-    let mut space = false;
-    for c in kept.chars() {
-        if c.is_whitespace() {
-            space = true;
-            continue;
-        }
-        if std::mem::take(&mut space) {
-            out.push('-');
-        }
-        out.push(c);
-    }
-    if space {
-        out.push('-');
-    }
-    out
+    static DROP: OnceLock<Regex> = OnceLock::new();
+    let re = DROP.get_or_init(|| {
+        Regex::new(r"[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\- ]").expect("valid pattern")
+    });
+    re.replace_all(&text.trim().to_lowercase(), "")
+        .replace(' ', "-")
 }
 
-/// Heading text as the renderer sees it: no images, link targets or tags.
+/// Heading text as the renderer sees it: no images, formulas, link targets or tags.
 fn plain(text: &str) -> String {
     static STRIP: OnceLock<Regex> = OnceLock::new();
     let re = STRIP.get_or_init(|| {
         Regex::new(
-            r"!\[[^\]]*\]\([^)]*\)|\[\[[^\]|]*\||\]\([^)]*\)|\]\[[^\]]*\]|</?[A-Za-z][^>]*>|&#?\w+;|-{2,}|\.{3}",
+            r"!\[[^\]]*\]\([^)]*\)|\[\^[^\]]+\]|\[\[[^\]|]*\||\]\([^)]*\)|\]\[[^\]]*\]|</?[A-Za-z][^>]*>|&#?\w+;|\$[^$\s](?:[^$]*[^$\s])?\$",
         )
         .expect("valid pattern")
     });
-    re.replace_all(text, "").into_owned()
+    let text = re.replace_all(text, "");
+    // An underscore next to a space or a sign marks emphasis; one in a word is text.
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let inside = out.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+            && chars
+                .peek()
+                .is_some_and(|c| c.is_alphanumeric() || *c == '_');
+        if c != '_' || inside {
+            out.push(c);
+        }
+    }
+    out
 }
 
 pub fn headings(src: &str) -> Vec<Heading> {
@@ -613,15 +610,13 @@ pub fn headings(src: &str) -> Vec<Heading> {
     out
 }
 
-/// Loose form of an anchor, so links written for other tools still match.
+/// Loose form of an anchor. Noumark also follows links that were written for
+/// tools with other rules (`similarHeading` in `src/navigation.js`).
 pub fn fold_anchor(anchor: &str) -> String {
-    let mut out = String::new();
-    for c in slugify(&percent_decode(anchor)).chars() {
-        if c != '-' || !out.ends_with('-') {
-            out.push(c);
-        }
-    }
-    out.trim_matches('-').to_string()
+    slugify(&percent_decode(anchor))
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
 }
 
 /// Every anchor a link can point to: headings and explicit HTML ids.
@@ -866,9 +861,11 @@ mod tests {
     fn heading_slugs_match_the_renderer() {
         let slugs = |s: &str| headings(s).into_iter().map(|h| h.slug).collect::<Vec<_>>();
         assert_eq!(slugs("# Hello, World!"), ["hello-world"]);
-        assert_eq!(slugs("## A `b_c` *d* ##"), ["a-bc-d"]);
+        assert_eq!(slugs("## A `b_c` *d* _e_ ##"), ["a-b_c-d-e"]);
+        assert_eq!(slugs("# What's new -- today"), ["whats-new----today"]);
+        assert_eq!(slugs("# The $O(n)$ case[^1]"), ["the--case"]);
         assert_eq!(slugs("# See [docs](x.md)"), ["see-docs"]);
-        assert_eq!(slugs("# Rapat & \u{e9}valuasi"), ["rapat-\u{e9}valuasi"]);
+        assert_eq!(slugs("# Rapat & \u{e9}valuasi"), ["rapat--\u{e9}valuasi"]);
         assert_eq!(slugs("# A\n# A\n# A"), ["a", "a-1", "a-2"]);
         assert_eq!(slugs("Title\n===\n\nSub\n---"), ["title", "sub"]);
         assert_eq!(slugs("# !!!"), ["section"]);

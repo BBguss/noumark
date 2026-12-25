@@ -84,6 +84,7 @@ export const STRINGS = {
     'leave.retry': 'Try again',
 
     'link.notFound': 'Link not found: {link}',
+    'link.noHeading': 'No heading “{name}” in this document',
     'link.network': 'Not opened — this link points to another computer: {link}',
     'link.revealed': 'Shown in its folder: {name}',
     'link.failed': 'Cannot open the link: {error}',
@@ -345,6 +346,7 @@ export const STRINGS = {
     'leave.retry': 'Coba lagi',
 
     'link.notFound': 'Tautan tidak ditemukan: {link}',
+    'link.noHeading': 'Tidak ada judul “{name}” di dokumen ini',
     'link.network': 'Tidak dibuka — tautan ini menuju komputer lain: {link}',
     'link.revealed': 'Ditampilkan di foldernya: {name}',
     'link.failed': 'Tidak bisa membuka tautan: {error}',

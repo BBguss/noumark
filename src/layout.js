@@ -2,7 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { win, $, app, docEl, sourceEl, toast } from './dom.js';
-import { commitBlockEdit, fmtbar } from './editing.js';
+import { beginSession, commitBlockEdit, endSession, fmtbar } from './editing.js';
 import { icon } from './icons.js';
 import { onScroll } from './outline.js';
 import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
@@ -22,10 +22,12 @@ export function setMode(mode) {
   app.classList.toggle('editing', mode === 'edit');
   showMode();
   if (mode === 'edit') {
+    beginSession();
     sourceEl.value = state.source;
     sourceEl.focus();
     if (state.readOnly) toast(t(`readonly.${state.readOnly}`));
   } else {
+    endSession();
     renderDoc();
   }
 }
@@ -92,7 +94,7 @@ export function applyTheme() {
   btn.title = t('bar.theme', { theme: t(`theme.${prefs.theme}`) });
   win.setTheme(prefs.theme === 'system' ? null : prefs.theme).catch(() => {});
   invoke('set_background', { color: bg }).catch(() => {});
-  if (changed && docEl.querySelector('.mermaid')) renderDoc();
+  if (changed && docEl.querySelector('.mermaid, picture, [data-scheme]')) renderDoc();
 }
 systemDark.addEventListener('change', applyTheme);
 

@@ -30,18 +30,24 @@ export async function preparePrint({ doc, source, title, draw = drawDiagram }) {
     target[key] = value;
     undo.push(() => (target[key] = old));
   };
-  await loadImages(doc);
   const root = document.documentElement;
-  if (root.dataset.theme === 'dark') {
+  const dark = root.dataset.theme === 'dark';
+  if (dark) {
+    // Pictures made for one colour scheme: md.js chose the dark ones.
+    for (const img of doc.querySelectorAll('img[data-scheme]')) change(img, 'hidden', !img.hidden);
+    for (const s of doc.querySelectorAll('source')) if (/^(not )?all$/.test(s.media)) change(s, 'media', s.media === 'all' ? 'not all' : 'all');
+  }
+  await loadImages(doc);
+  if (dark) {
     // Diagrams carry their own colours, so dark ones are drawn again.
     for (const el of doc.querySelectorAll('.mermaid')) {
       const code = el.querySelector('svg') && diagramCode(source, el);
       if (!code) continue;
       const light = await draw(code).catch(() => null);
       if (!light) continue;
-      const dark = [...el.childNodes];
+      const shown = [...el.childNodes];
       el.innerHTML = light;
-      undo.push(() => el.replaceChildren(...dark));
+      undo.push(() => el.replaceChildren(...shown));
     }
     change(root.dataset, 'theme', 'light');
   }

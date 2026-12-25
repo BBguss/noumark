@@ -26,17 +26,21 @@ import './style.css';
 let changeTimer;
 
 docEl.addEventListener('click', (e) => {
-  const act = e.target.closest('[data-act]');
-  if (act) return act.dataset.act === 'open' ? pickFile() : invoke('open_external', { target: 'ms-settings:defaultapps' });
-  const recent = e.target.closest('.recent-item');
-  if (recent) return openFile(recent.dataset.path);
+  // Only on the start screen: a document can contain the same attributes.
+  if (app.classList.contains('welcome')) {
+    const act = e.target.closest('[data-act]');
+    if (act) return act.dataset.act === 'open' ? pickFile() : invoke('open_external', { target: 'ms-settings:defaultapps' });
+    const recent = e.target.closest('.recent-item');
+    if (recent) return openFile(recent.dataset.path);
+    return;
+  }
 
   const cb = e.target.closest('input.task');
   if (cb) {
     e.preventDefault();
     return toggleTask(Number(cb.dataset.line));
   }
-  const copy = e.target.closest('.code-copy');
+  const copy = e.target.closest('.code-block .code-copy');
   if (copy) {
     const code = copy.closest('.code-block').querySelector('code').textContent;
     navigator.clipboard.writeText(code).then(() => {

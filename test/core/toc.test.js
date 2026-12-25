@@ -23,7 +23,7 @@ test('a refresh changes only the block, and nothing when it is up to date', () =
   expect(refreshTocs(next, render(next).toc)).toBe(next);
   // Every entry leads to a heading.
   document.body.innerHTML = render(next).html;
-  for (const a of document.querySelectorAll('li a')) expect(document.getElementById(decodeURI(a.getAttribute('href').slice(1)))).not.toBeNull();
+  for (const a of document.querySelectorAll('li a')) expect(document.getElementById(`user-content-${decodeURI(a.getAttribute('href').slice(1))}`)).not.toBeNull();
 });
 
 test('comments in code and blocks without an end are left alone', () => {
