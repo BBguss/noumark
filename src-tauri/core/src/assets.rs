@@ -129,9 +129,8 @@ fn base64(bytes: &[u8]) -> String {
 /// Files that are not images are refused, and so are network shares other than
 /// `shares`, like when the document is shown.
 pub fn data_uri(path: &Path, shares: &[String]) -> Result<String, String> {
-    if !links::allowed(&path.to_string_lossy(), shares) || !path.is_absolute() {
-        return Err(error::INVALID.into());
-    }
+    let real = links::reachable(path, shares).filter(|_| path.is_absolute());
+    let path = &real.ok_or(error::INVALID)?;
     let len = fs::metadata(path).map_err(|e| from_io(&e))?.len();
     if len > MAX_BYTES as u64 {
         return Err(error::IMAGE_TOO_LARGE.into());
