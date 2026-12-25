@@ -304,6 +304,20 @@ test('the question about a new document is about that one, whatever is on screen
   }
 });
 
+test('a tab is gone when it is closed, also while the next one does not arrive', async () => {
+  const app = await bootCold();
+  const read = app.later('read_document', B);
+  const closing = app.tabs.closeTab();
+  await app.asked(read);
+  expect(await closing).toBe(true);
+  expect(names()).toEqual(['New tab', 'b']);
+  expect(app.$('#app').classList.contains('welcome')).toBe(true);
+  read.give();
+  await until(() => app.state.path === B);
+  expect(app.tabs.allTabs().map((d) => d.path)).toEqual([B]);
+  expect(app.state.source).toBe('other\n');
+});
+
 test('a tab that is closed twice asks once', async () => {
   const app = await boot();
   app.key('n', { ctrlKey: true });

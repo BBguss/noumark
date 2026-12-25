@@ -239,6 +239,9 @@ export function stepTab(by) {
 
 // ───────── closing ─────────
 
+/** What `work` resolves to, or undefined when it takes longer than a moment. */
+const soon = (work) => Promise.race([work, new Promise((r) => setTimeout(r, 300))]);
+
 /** Closes a tab. Asks about text that would be lost; resolves to whether it closed. */
 export async function closeTab(id = docs.active) {
   if (!D.docById(docs, id)) return false;
@@ -252,10 +255,14 @@ export async function closeTab(id = docs.active) {
       if (!(await settle())) return false;
     } else {
       const next = D.close(docs, id).active;
-      if (next === null) {
+      // It replaces the start screen if that had to come first.
+      const shown = next !== null && (await soon(showTab(next, { replace: true })));
+      if (shown === 'superseded') return false;
+      // There is no other tab, or its file takes long. The closed one can't wait for that.
+      if (!shown && id === docs.active && !needsSaving() && !isDirty()) {
         addTab();
         present();
-      } else if ((await showTab(next)) === 'superseded') return false;
+      }
     }
   }
   buffers.delete(id);
