@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::error;
-use crate::fsutil::{path_key, write_atomic};
+use crate::fsutil::{moved, path_key, write_atomic};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Policy {
@@ -119,6 +119,12 @@ impl History {
     /// off keeps the versions there are until they are too old.
     pub fn set_keep(&self, versions: usize) {
         self.keep.store(versions, Ordering::Relaxed);
+    }
+
+    /// The folders of all documents.
+    fn dirs(&self) -> impl Iterator<Item = PathBuf> {
+        let entries = fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        entries.map(|e| e.path())
     }
 
     /// The folder of a document. Two paths with the same hash get their own.
@@ -267,8 +273,7 @@ impl History {
     /// Applies the limits to all documents. Meant to run once per start.
     pub fn clean(&self, now: u64) {
         let mut all = Vec::new();
-        for dir in fs::read_dir(&self.dir).into_iter().flatten().flatten() {
-            let dir = dir.path();
+        for dir in self.dirs() {
             let versions = Self::versions(&dir);
             let expired = |v: &Version| now.saturating_sub(v.time) > self.policy.max_age_ms;
             if versions.iter().all(expired) {
@@ -297,10 +302,27 @@ impl History {
         }
     }
 
-    /// Keeps the history of a file that was renamed or moved.
+    /// Keeps the history of a file, or of all files in a folder, that was
+    /// renamed or moved.
     pub fn renamed(&self, old: &Path, new: &Path) -> Result<(), String> {
+        let docs: Vec<_> = self
+            .dirs()
+            .filter_map(|dir| {
+                let from = PathBuf::from(read_doc(&dir)?.path);
+                let to = moved(&from, old, new)?;
+                Some((from, to))
+            })
+            .collect();
+        let mut result = Ok(());
+        for (from, to) in docs {
+            result = result.and(self.move_doc(&from, &to));
+        }
+        result
+    }
+
+    fn move_doc(&self, old: &Path, new: &Path) -> Result<(), String> {
         let from = self.doc_dir(old);
-        if path_key(old) == path_key(new) || !from.join("doc.json").exists() {
+        if path_key(old) == path_key(new) {
             return Ok(());
         }
         // Versions of an older file at the new path would mix with these.

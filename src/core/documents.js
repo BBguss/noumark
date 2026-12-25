@@ -58,14 +58,24 @@ export function update(s, id, patch) {
   return { ...s, docs: s.docs.map((d) => (d.id === id ? { ...d, ...patch, id } : d)) };
 }
 
-/** After Save As, or after the file was renamed. */
+/** After Save As. */
 export function setPath(s, id, path) {
   return update(s, id, { path, title: basename(path), untitled: null });
 }
 
+/** The new place of `path` after `from` was renamed; null if it is neither that file nor in that folder. */
+export function movedPath(path, from, to) {
+  if (samePath(path, from)) return to;
+  return path && pathKey(path).startsWith(pathKey(from) + '\\') ? to + path.slice(from.length) : null;
+}
+
+/** After a file or folder was renamed: moves its tabs along, also the closed ones. */
 export function renamePath(s, from, to) {
-  const doc = docByPath(s, from);
-  return doc ? setPath(s, doc.id, to) : s;
+  const follow = (d) => {
+    const path = movedPath(d.path, from, to);
+    return path ? { ...d, path, ...('title' in d && { title: basename(path) }) } : d;
+  };
+  return { ...s, docs: s.docs.map(follow), closed: s.closed.map(follow) };
 }
 
 export function move(s, id, to) {

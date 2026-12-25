@@ -51,6 +51,15 @@ test('new documents get the lowest free number and a path after Save As', () => 
   expect(s.docs[0].title).toBe('new.md');
 });
 
+test('tabs follow a renamed folder, closed ones too', () => {
+  let s = open('docs\\a', 'docs\\sub\\b', 'docs2\\c');
+  s = D.close(s, id(s, 'a'));
+  s = D.renamePath(s, 'c:/n/DOCS', 'C:\\n\\new');
+  expect(s.docs.map((d) => d.path)).toEqual(['C:\\n\\new\\sub\\b.md', 'C:\\n\\docs2\\c.md']);
+  expect(D.activeDoc(D.reopenClosed(s)).path).toBe('C:\\n\\new\\a.md');
+  expect(D.movedPath(null, 'C:\\n', 'C:\\m')).toBeNull();
+});
+
 test('a session restores tabs, order, active tab and drafts', () => {
   let s = open('a', 'b');
   s = D.update(s, id(s, 'a'), { view: { mode: 'edit', scroll: 40 } });

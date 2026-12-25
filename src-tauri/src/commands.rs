@@ -278,8 +278,8 @@ pub struct RenamePreview {
     links: Vec<FileCount>,
 }
 
-/// What a rename would do: the new path and the files that link to the old
-/// one, so the user can be asked whether to update them.
+/// What renaming a file or folder would do: the new path and the files with
+/// links that would break, so the user can be asked whether to update them.
 #[tauri::command]
 pub async fn rename_preview(
     app: AppHandle,
@@ -289,9 +289,10 @@ pub async fn rename_preview(
 ) -> Res<RenamePreview> {
     run(app, move |f| {
         let path = Path::new(&path);
+        let target = files::rename_target(path, &name, Path::new(&root))?;
         Ok(RenamePreview {
-            path: text(files::rename_target(path, &name)?),
-            links: f.index(&root).linking_files(path),
+            links: f.index(&root).links_to_update(path, &target),
+            path: text(target),
         })
     })
     .await
@@ -306,16 +307,22 @@ pub async fn rename_file(
     update_links: bool,
     keep: usize,
 ) -> Res<Renamed> {
-    run(app, move |f| {
+    run(app.clone(), move |f| {
         f.history.set_keep(keep);
-        files::rename_document(
-            &f.index(&root),
-            &f.history,
-            Path::new(&path),
-            &name,
-            update_links,
-            fsutil::now_ms(),
-        )
+        let path = Path::new(&path);
+        let index = f.index(&root);
+        let watched = path
+            .is_dir()
+            .then(|| crate::stop_watching(&app, path))
+            .flatten();
+        let now = fsutil::now_ms();
+        let result = files::rename_document(&index, &f.history, path, &name, update_links, now);
+        if let Some(doc) = watched {
+            let new = result.as_ref().map_or(path, |r| Path::new(&r.path));
+            let doc = fsutil::moved(&doc, path, new).unwrap_or(doc);
+            let _ = crate::watch(&app, doc);
+        }
+        result
     })
     .await
 }

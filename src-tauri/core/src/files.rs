@@ -1,12 +1,13 @@
 //! File actions: new, rename, move to the Recycle Bin.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use std::{fs, io, thread};
 
 use serde::Serialize;
 
 use crate::error::{self, from_io};
-use crate::fsutil::{check_file_name, create_new, path_key};
+use crate::fsutil::{check_file_name, create_new, moved, path_key};
 use crate::history::{History, Kind};
 use crate::index::LinkIndex;
 use crate::paths::is_markdown;
@@ -41,20 +42,20 @@ pub fn create_folder(dir: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// The path a file gets when renamed, after checking that it is free. Folders
-/// are refused, because links into them would not be updated.
-pub fn rename_target(path: &Path, new_name: &str) -> Result<PathBuf, String> {
-    if path.is_dir() {
-        return Err(error::INVALID.into());
-    }
+/// The path a file or folder gets when renamed, after checking that it is free.
+/// `root` is the open folder, which can't be renamed itself.
+pub fn rename_target(path: &Path, new_name: &str, root: &Path) -> Result<PathBuf, String> {
     let name = new_name.trim();
-    let keep = path.extension().map(|e| e.to_string_lossy().into_owned());
-    let name = match (Path::new(name).extension(), keep) {
-        (None, Some(ext)) => format!("{name}.{ext}"),
+    let ext = path.extension().filter(|_| !path.is_dir());
+    let name = match (Path::new(name).extension(), ext) {
+        (None, Some(ext)) => format!("{name}.{}", ext.to_string_lossy()),
         _ => name.to_string(),
     };
     check_file_name(&name)?;
     let target = path.parent().ok_or(error::INVALID)?.join(&name);
+    if moved(root, path, &target).is_some() {
+        return Err(error::INVALID.into());
+    }
     // Changing only upper and lower case is a rename to the same file.
     let same_file = path_key(&target) == path_key(path);
     if !same_file && target.exists() {
@@ -67,7 +68,24 @@ pub fn rename(path: &Path, target: &Path) -> Result<(), String> {
     if path_key(target) != path_key(path) && target.exists() {
         return Err(error::EXISTS.into());
     }
-    fs::rename(path, target).map_err(|e| from_io(&e))
+    if !path.is_dir() {
+        return fs::rename(path, target).map_err(|e| from_io(&e));
+    }
+    // Windows does not rename a folder while anything in it is in use. That
+    // often lasts a moment only: a virus scanner, or the app's own watcher,
+    // which stops in the background.
+    for _ in 0..10 {
+        if fs::rename(path, target).is_ok() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    fs::rename(path, target).map_err(|e| match e.kind() {
+        // 32: used by another program.
+        io::ErrorKind::PermissionDenied => error::FOLDER_BUSY.into(),
+        _ if e.raw_os_error() == Some(32) => error::FOLDER_BUSY.into(),
+        _ => from_io(&e),
+    })
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -80,8 +98,8 @@ pub struct Renamed {
     pub failed: Vec<String>,
 }
 
-/// Renames a document and, only when asked, the links that lead to it. Each
-/// file that gets edited is stored in the version history first.
+/// Renames a document or folder and, only when asked, the links that lead to
+/// it. Each file that gets edited is stored in the version history first.
 pub fn rename_document(
     index: &LinkIndex,
     history: &History,
@@ -90,10 +108,10 @@ pub fn rename_document(
     update_links: bool,
     now: u64,
 ) -> Result<Renamed, String> {
-    let target = rename_target(path, new_name)?;
+    let target = rename_target(path, new_name, index.root())?;
     let plan = update_links.then(|| index.plan_rename(path, &target));
     rename(path, &target)?;
-    // The document is renamed at this point, so problems with the history are
+    // The rename is done at this point, so problems with the history are
     // not a reason to report a failure.
     let _ = history.renamed(path, &target);
     let (updated, failed) = plan.map_or_else(Default::default, |plan| {
@@ -210,11 +228,17 @@ mod tests {
         let d = TestDir::new();
         let a = d.file("a.md", "x");
         d.file("b.md", "y");
-        assert_eq!(rename_target(&a, "c").unwrap(), d.path().join("c.md"));
-        assert_eq!(rename_target(&a, "c.txt").unwrap(), d.path().join("c.txt"));
-        assert!(rename_target(&a, "b.md").is_err());
-        assert!(rename_target(&a, "x/y.md").is_err());
-        assert!(rename_target(&a, "a.md").is_ok());
+        assert_eq!(
+            rename_target(&a, "c", d.path()).unwrap(),
+            d.path().join("c.md")
+        );
+        assert_eq!(
+            rename_target(&a, "c.txt", d.path()).unwrap(),
+            d.path().join("c.txt")
+        );
+        assert!(rename_target(&a, "b.md", d.path()).is_err());
+        assert!(rename_target(&a, "x/y.md", d.path()).is_err());
+        assert!(rename_target(&a, "a.md", d.path()).is_ok());
         assert!(rename(&a, &d.path().join("b.md")).is_err());
         rename(&a, &d.path().join("c.md")).unwrap();
         assert_eq!(
@@ -224,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn folders_are_created_once_and_not_renamed() {
+    fn folders_are_created_once_and_not_recycled() {
         let d = TestDir::new();
         let made = create_folder(d.path(), " Meeting notes ").unwrap();
         assert_eq!(made, d.path().join("Meeting notes"));
@@ -236,9 +260,40 @@ mod tests {
         assert_eq!(d.read("Meeting notes/a.md"), "x");
         assert!(create_folder(d.path(), "a/b").is_err());
         assert!(create_folder(&d.path().join("none"), "a").is_err());
-        assert_eq!(rename_target(&made, "b"), Err(error::INVALID.into()));
         assert!(trash(&made).is_err());
         assert!(made.is_dir());
+    }
+
+    #[test]
+    fn a_folder_takes_its_history_along_and_the_root_stays() {
+        use crate::history::Policy;
+        use std::sync::atomic::AtomicBool;
+
+        let (d, app) = (TestDir::new(), TestDir::new());
+        let history = History::new(app.path(), Policy::default());
+        let doc = d.file("v1.2/sub/a.md", "[b](../../b.md)");
+        let near = d.file("v1.2 old/a.md", "near");
+        d.file("b.md", "[a](v1.2/sub/a.md)");
+        for (p, text) in [(&doc, "older a"), (&near, "older near")] {
+            history.save(p, text, None, Kind::Manual, 1_000).unwrap();
+        }
+        let mut index = LinkIndex::default();
+        index.refresh(d.path(), &AtomicBool::new(false));
+
+        let rename =
+            |path: &Path, name: &str| rename_document(&index, &history, path, name, true, 2_000);
+        assert_eq!(rename(d.path(), "x"), Err(error::INVALID.into()));
+        let old = d.path().join("v1.2");
+        assert_eq!(rename(&old, "v1.2 old"), Err(error::EXISTS.into()));
+        assert_eq!(rename(&old, "a/b"), Err(error::NAME_CHARS.into()));
+        let r = rename(&old, "v2").unwrap();
+        assert_eq!(r.path, d.path().join("v2").to_string_lossy());
+        assert_eq!((r.updated.len(), r.failed.len()), (1, 0));
+        assert_eq!(d.read("b.md"), "[a](v2/sub/a.md)");
+        assert_eq!(d.read("v2/sub/a.md"), "[b](../../b.md)");
+        let versions = |p: &Path| history.list(p).len();
+        assert_eq!(versions(&d.path().join("v2/sub/a.md")), 1);
+        assert_eq!((versions(&doc), versions(&near)), (0, 1));
     }
 
     #[test]

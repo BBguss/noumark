@@ -8,6 +8,7 @@ pub const BAD_REGEX: &str = "badRegex";
 pub const DENIED: &str = "denied";
 pub const DRAFT_DAMAGED: &str = "draftDamaged";
 pub const EXISTS: &str = "exists";
+pub const FOLDER_BUSY: &str = "folderBusy";
 pub const GONE: &str = "gone";
 pub const IMAGE_TOO_LARGE: &str = "imageTooLarge";
 pub const INVALID: &str = "invalid";

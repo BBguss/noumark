@@ -89,6 +89,13 @@ test('a file renamed in the app keeps its place, pin and time', async () => {
   expect(paths()).toHaveLength(2);
 });
 
+test('files in a renamed folder keep their entries', () => {
+  for (const [i, n] of ['new\\a', 'docs2\\c', 'docs\\sub\\b', 'docs\\a'].entries()) touchRecent(`C:\\${n}.md`, i + 1);
+  setPinned('C:\\docs\\a.md', true);
+  renameRecent('C:\\docs', 'C:\\new');
+  expect(paths()).toEqual(['*C:\\new\\a.md', 'C:\\new\\sub\\b.md', 'C:\\docs2\\c.md']);
+});
+
 test('a rename that fails changes nothing', async () => {
   window.__TAURI_INTERNALS__ = { invoke: () => Promise.reject('exists') };
   touchRecent('C:\\a.md', 1);

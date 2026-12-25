@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - GitHub callouts: `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]`.
 - Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
 - Every save keeps a version of the document on your computer, for up to 30 days and 200 MB. The list of versions to go back to comes with the new screens.
-- Groundwork without a screen yet: new documents with drafts that survive a crash, Save As, tabs, recent files with dates, pins and a mark for missing ones, find and replace, search in the folder, HTML and PDF export, printing, pasting pictures and formatted text, table tools, an insert menu with a table of contents, backlinks, a link check, and renaming or recycling files.
+- Groundwork without a screen yet: new documents with drafts that survive a crash, Save As, tabs, recent files with dates, pins and a mark for missing ones, find and replace, search in the folder, HTML and PDF export, printing, pasting pictures and formatted text, table tools, an insert menu with a table of contents, backlinks, a link check, renaming files and folders with the links to them, and recycling files.
 - **Settings → Updates** can tell you about new versions. It is off by default, asks GitHub once a day for the number of the latest release, and only shows a link.
 
 ### Changed

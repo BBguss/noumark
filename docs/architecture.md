@@ -50,7 +50,7 @@ The core owns everything that touches the operating system. Logic that needs no 
 | `markdown.rs` | Finds links, wiki links and headings without rendering, and skips code. |
 | `index.rs`, `check.rs` | Which page links to which, resolving `[[page]]`, updating links after a rename; broken links and missing images. |
 | `search.rs`, `walk.rs`, `jobs.rs` | Text search and checks over a folder. They have a budget, skip binary files and stop when a newer job of the same kind starts. Results go to the frontend file by file through a channel. |
-| `files.rs`, `assets.rs` | Creating files and folders, renaming and recycling files; pictures saved in a folder next to a document, `assets/` unless the setting says otherwise. |
+| `files.rs`, `assets.rs` | Creating and renaming files and folders, recycling files; pictures saved in a folder next to a document, `assets/` unless the setting says otherwise. |
 | `probe.rs` | Which of the recent files are still there. A drive that doesn't answer in 1.5 seconds counts as unknown and is not asked again until it does. |
 | `../src/pdf.rs` | Not in the core crate: writes the page as a PDF with WebView2's print engine. |
 | `error.rs` | Errors are short codes. `errorText()` in `src/core/api.js` turns them into text in the chosen language. |

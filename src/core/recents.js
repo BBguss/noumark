@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { store } from '../prefs.js';
 import { t } from '../strings.js';
-import { pathKey } from './documents.js';
+import { movedPath, pathKey } from './documents.js';
 
 export const MAX_RECENT = 30;
 export const MAX_PINNED = 50;
@@ -63,13 +63,12 @@ export function setPinned(path, pinned) {
 
 export const removeRecent = (path) => saveRecents(loadRecents().filter((r) => !same(r.path, path)));
 
-/** Keeps the entry of a file that was renamed. files.rename() in api.js calls this. */
+/** Keeps the entries of a file or folder that was renamed. files.rename() in api.js calls this. */
 export function renameRecent(from, to) {
-  const list = loadRecents();
-  const old = list.find((r) => same(r.path, from));
-  if (!old) return list;
-  // Another entry with the new path belongs to a file that is gone by now.
-  return saveRecents(list.filter((r) => r === old || !same(r.path, to)).map((r) => (r === old ? { ...r, path: to } : r)));
+  const list = loadRecents().map((r) => ({ ...r, moved: movedPath(r.path, from, to) }));
+  // Any other entry with a new path belongs to a file that is gone by now.
+  const stale = (r) => !r.moved && list.some((o) => o.moved && same(o.moved, r.path));
+  return saveRecents(list.filter((r) => !stale(r)).map(({ moved, ...r }) => ({ ...r, path: moved ?? r.path })));
 }
 
 /** Forgets the recent files and keeps the pinned ones. */
