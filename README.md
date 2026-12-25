@@ -117,9 +117,12 @@ You can also cross-compile the Windows installer from Linux. [docs/building.md](
 noumark/
 ├─ index.html            app shell (title bar, panels, palette, settings)
 ├─ src/
-│  ├─ main.js            UI logic: files, editing, navigation, palette, settings
-│  ├─ md.js              Markdown pipeline (markdown-it + plugins, sanitising)
-│  ├─ theme.js           theme presets, accents, width presets
+│  ├─ main.js            entry point: wires events to the modules below
+│  ├─ document.js        opening, saving and reloading the document
+│  ├─ md.js, render.js   Markdown pipeline (markdown-it, sanitising) and the page
+│  ├─ editing.js         block editor, tasks, undo; format.js + srcmap.js: toolbar
+│  ├─ layout.js          modes, theme, zoom, widths; theme.js: presets
+│  ├─ …                  tree, outline, palette, find, settings, navigation, welcome
 │  ├─ icons.js           inline SVG icon set
 │  └─ style.css          design tokens and all styles
 ├─ src-tauri/

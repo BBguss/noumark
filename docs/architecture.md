@@ -11,7 +11,7 @@ flowchart LR
     WS[window state]
   end
   subgraph web ["WebView2 frontend · src/"]
-    M[main.js<br/>UI & state]
+    M[main.js + modules<br/>UI & state]
     MD[md.js<br/>markdown-it pipeline]
     T[theme.js<br/>presets]
   end
@@ -52,7 +52,19 @@ Plain ES modules bundled by Vite, with no UI framework, to keep startup fast and
 
 Mermaid is imported lazily, only when a document contains a diagram.
 
-### `main.js`: UI and state
+### Modules: UI and state
+
+`main.js` only wires events to modules and starts the app. Each concern has its own file:
+
+| Module | Concern |
+|---|---|
+| `state.js`, `prefs.js` | The open document's state; preferences and recent files |
+| `document.js`, `files.js` | Opening, saving, reloading; the open dialog and recent files |
+| `render.js`, `outline.js` | Putting the document on screen; outline, progress, focus mode |
+| `editing.js`, `format.js`, `srcmap.js` | Block editor, tasks, undo; the formatting toolbar; mapping rendered text back to source |
+| `layout.js`, `settings.js` | Modes, theme, zoom and widths; the settings panel |
+| `tree.js`, `palette.js`, `find.js`, `navigation.js`, `welcome.js` | Sidebar, command palette, find, history and links, start screen |
+| `dom.js`, `paths.js` | Shared element handles and small helpers |
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.
 - **Block editing** replaces one rendered block with a textarea that holds `lines[start:end]`. When you commit, it splices the edited lines back into the source, saves and re-renders.

@@ -1,0 +1,143 @@
+// Editing from reading mode: block editor, tasks, undo and the format toolbar.
+
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { scheduleSave, reloadFromDisk } from './document.js';
+import { docEl, toast } from './dom.js';
+import { createFormatBar } from './format.js';
+import { dirname } from './paths.js';
+import { renderDoc } from './render.js';
+import { state, sourceLines } from './state.js';
+
+function autosize(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = ta.scrollHeight + 2 + 'px';
+}
+
+export function startBlockEdit(el) {
+  if (state.blockEdit) commitBlockEdit();
+  const [a, b] = el.dataset.src.split(':').map(Number);
+  const original = sourceLines().slice(a, b).join('\n');
+  const wrap = document.createElement('div');
+  wrap.className = 'block-editor';
+  const ta = document.createElement('textarea');
+  ta.spellcheck = false;
+  ta.value = original;
+  const hint = document.createElement('div');
+  hint.className = 'block-hint';
+  hint.innerHTML = '<span>Editing Markdown</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> save · <kbd>Esc</kbd> cancel</span>';
+  wrap.append(ta, hint);
+  el.replaceWith(wrap);
+  state.blockEdit = { a, b, original, ta, wrap, el };
+
+  autosize(ta);
+  ta.addEventListener('input', () => autosize(ta));
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelBlockEdit();
+    } else if (e.key === 'Enter' && e.ctrlKey) {
+      e.preventDefault();
+      commitBlockEdit();
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      insertAtCursor(ta, '  ');
+    }
+  });
+  ta.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (state.blockEdit?.ta === ta && document.activeElement !== ta) commitBlockEdit();
+    }, 120);
+  });
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+function finishBlockEdit() {
+  state.blockEdit = null;
+  if (state.pendingReload) reloadFromDisk();
+}
+
+export function commitBlockEdit() {
+  const be = state.blockEdit;
+  if (!be) return;
+  if (be.ta.value === be.original) {
+    be.wrap.replaceWith(be.el);
+    finishBlockEdit();
+    return;
+  }
+  const lines = sourceLines();
+  lines.splice(be.a, be.b - be.a, ...be.ta.value.split('\n'));
+  state.blockEdit = null;
+  commitSource(lines.join('\n'), { flash: true });
+  finishBlockEdit();
+}
+
+export function cancelBlockEdit() {
+  const be = state.blockEdit;
+  if (!be) return;
+  be.wrap.replaceWith(be.el);
+  finishBlockEdit();
+}
+
+export function toggleTask(line) {
+  const lines = sourceLines();
+  const m = lines[line]?.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/);
+  if (!m) return;
+  lines[line] = m[1] + (m[2] === ' ' ? 'x' : ' ') + m[3] + lines[line].slice(m[0].length);
+  commitSource(lines.join('\n'));
+}
+
+// Every edit made from reading mode goes through here so it can be undone.
+export function commitSource(next, { flash = false } = {}) {
+  if (next === state.source) return;
+  state.undo.push(state.source);
+  if (state.undo.length > 200) state.undo.shift();
+  state.redo = [];
+  state.source = next;
+  scheduleSave(true);
+  renderDoc({ flash });
+}
+
+function stepHistory(from, to, label) {
+  const prev = from.pop();
+  if (prev === undefined) return toast(`Nothing to ${label.toLowerCase()}`);
+  to.push(state.source);
+  state.source = prev;
+  scheduleSave(true);
+  renderDoc({ flash: true });
+}
+
+export const undo = () => stepHistory(state.undo, state.redo, 'Undo');
+export const redo = () => stepHistory(state.redo, state.undo, 'Redo');
+
+export const fmtbar = createFormatBar({
+  docEl,
+  enabled: () => state.mode === 'read' && !!state.path && !state.blockEdit,
+  getSource: () => state.source,
+  commit: (next) => commitSource(next),
+  docDir: () => state.path && dirname(state.path),
+  pickImage: () =>
+    openDialog({
+      multiple: false,
+      directory: false,
+      defaultPath: state.path ? dirname(state.path) : undefined,
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'avif'] }],
+    }).catch(() => null),
+  editBlock: (el) => startBlockEdit(el),
+  toast,
+});
+
+export function insertAtCursor(ta, text) {
+  const { selectionStart: s, selectionEnd: e } = ta;
+  ta.setRangeText(text, s, e, 'end');
+  ta.dispatchEvent(new Event('input'));
+}
+
+export function wrapSelection(ta, mark) {
+  const { selectionStart: s, selectionEnd: e, value } = ta;
+  const sel = value.slice(s, e);
+  ta.setRangeText(mark + sel + mark, s, e, 'select');
+  if (!sel) ta.setSelectionRange(s + mark.length, s + mark.length);
+  ta.dispatchEvent(new Event('input'));
+}

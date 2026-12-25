@@ -1,0 +1,142 @@
+// Reading / editing mode, theme, zoom, widths and side panels.
+
+import { invoke } from '@tauri-apps/api/core';
+import { win, $, app, docEl, sourceEl, toast } from './dom.js';
+import { commitBlockEdit, fmtbar } from './editing.js';
+import { icon } from './icons.js';
+import { onScroll } from './outline.js';
+import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
+import { renderDoc, fitWide } from './render.js';
+import { syncSettings } from './settings.js';
+import { state } from './state.js';
+import { WIDTHS, WIDTH_MIN, WIDTH_MAX, applyPalette, accentColor } from './theme.js';
+
+export function setMode(mode) {
+  if (!state.path) return;
+  if (state.blockEdit) commitBlockEdit();
+  fmtbar.hide();
+  state.mode = mode;
+  app.classList.toggle('editing', mode === 'edit');
+  const btn = $('#btn-mode');
+  btn.innerHTML = icon(mode === 'edit' ? 'read' : 'edit');
+  btn.title = mode === 'edit' ? 'Back to reading (Ctrl+E)' : 'Edit source (Ctrl+E)';
+  $('#st-mode').textContent = mode === 'edit' ? 'Editing' : 'Reading';
+  if (mode === 'edit') {
+    sourceEl.value = state.source;
+    sourceEl.focus();
+  } else {
+    renderDoc();
+  }
+}
+
+export function widthLabel() {
+  return WIDTHS.find(([, , w]) => w === prefs.width)?.[1] ?? `${prefs.width}px`;
+}
+
+export function applyLayout() {
+  const root = document.documentElement.style;
+  app.classList.toggle('no-sidebar', !prefs.sidebar);
+  app.classList.toggle('no-outline', !prefs.outline);
+  app.dataset.font = prefs.font;
+  root.setProperty('--zoom', prefs.zoom / 100);
+  root.setProperty('--fs', `${prefs.fontSize}px`);
+  root.setProperty('--lh', prefs.lineHeight);
+  root.setProperty('--content-w', prefs.width ? `${prefs.width}px` : '100vw');
+  root.setProperty('--side-w', `${prefs.sideW}px`);
+  root.setProperty('--toc-w', `${prefs.tocW}px`);
+  $('#st-zoom').textContent = prefs.zoom === 100 ? '' : `${prefs.zoom}%`;
+  $('#st-width').innerHTML = `${icon('width', 13)}${widthLabel()}`;
+  requestAnimationFrame(fitWide);
+}
+
+export function setZoom(z) {
+  savePref('zoom', Math.min(200, Math.max(60, z)));
+  applyLayout();
+}
+
+export function setWidth(w) {
+  setPref('width', w === 0 || w > WIDTH_MAX ? 0 : Math.max(WIDTH_MIN, Math.round(w / 10) * 10));
+}
+
+export function cycleWidth() {
+  const i = WIDTHS.findIndex(([, , w]) => w === prefs.width);
+  setWidth(WIDTHS[(i + 1) % WIDTHS.length][2]);
+  toast(`Content width: ${widthLabel()}`);
+}
+
+export function stepWidth(dir) {
+  const cur = prefs.width || WIDTH_MAX + 80;
+  const next = cur + dir * 80;
+  setWidth(next > WIDTH_MAX ? 0 : next);
+  toast(`Content width: ${widthLabel()}`);
+}
+
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+export function applyTheme() {
+  const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark.matches);
+  const changed = document.documentElement.dataset.theme !== (dark ? 'dark' : 'light');
+  const bg = applyPalette(document.documentElement, dark, dark ? prefs.dark : prefs.light, accentColor(prefs.accent, prefs.accentCustom, dark));
+  const btn = $('#btn-theme');
+  btn.innerHTML = icon({ system: 'system', light: 'sun', dark: 'moon' }[prefs.theme]);
+  btn.title = `Theme: ${prefs.theme} (Ctrl+T)`;
+  win.setTheme(prefs.theme === 'system' ? null : prefs.theme).catch(() => {});
+  invoke('set_background', { color: bg }).catch(() => {});
+  if (changed && docEl.querySelector('.mermaid')) renderDoc();
+}
+systemDark.addEventListener('change', applyTheme);
+
+export function cycleTheme() {
+  setPref('theme', THEMES[(THEMES.indexOf(prefs.theme) + 1) % THEMES.length]);
+  toast(`Theme: ${prefs.theme}`);
+}
+
+const THEME_KEYS = new Set(['theme', 'light', 'dark', 'accent', 'accentCustom']);
+
+/** Updates one or more preferences and re-applies whatever they affect. */
+export function setPref(key, value, extra = {}) {
+  const changes = { [key]: value, ...extra };
+  for (const [k, v] of Object.entries(changes)) savePref(k, v);
+  if (Object.keys(changes).some((k) => THEME_KEYS.has(k))) applyTheme();
+  applyLayout();
+  syncSettings();
+}
+
+export function initResizer(el, key, dir, min, max) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = prefs[key];
+    app.classList.add('resizing');
+    const move = (ev) => {
+      prefs[key] = Math.round(Math.min(max, Math.max(min, w0 + (ev.clientX - x0) * dir)));
+      document.documentElement.style.setProperty(key === 'sideW' ? '--side-w' : '--toc-w', `${prefs[key]}px`);
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      app.classList.remove('resizing');
+      savePref(key, prefs[key]);
+      fitWide();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  });
+  el.addEventListener('dblclick', () => setPref(key, DEFAULTS[key]));
+}
+
+export function toggleFocus() {
+  app.classList.toggle('focus');
+  onScroll();
+  if (app.classList.contains('focus')) toast('Focus mode — Esc to exit');
+}
+
+export function toggleSidebar() {
+  setPref('sidebar', !prefs.sidebar);
+}
+export function toggleOutline() {
+  setPref('outline', !prefs.outline);
+}
