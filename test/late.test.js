@@ -305,6 +305,22 @@ test('a save that waited does not ask what was just answered', async () => {
   expect(app.$('#save-state').dataset.state).toBe('paused');
 });
 
+test('what is typed while a copy is written goes on in the document', async () => {
+  const app = await boot();
+  app.key('e', { ctrlKey: true });
+  app.disk.set(A, 'theirs\n');
+  app.type(app.$('#source'), 'mine\n');
+  app.key('s', { ctrlKey: true });
+  const copied = app.later('save_copy');
+  (await until(() => app.$('.conflict [data-choice="copy"]'))).click();
+  await app.asked(copied);
+  app.type(app.$('#source'), 'mine\n\nand more\n');
+  copied.give();
+  await until(() => app.onDisk(A) === 'theirs\n\nand more\n');
+  expect(app.$('#source').value).toBe('theirs\n\nand more\n');
+  expect([...app.disk].find(([path]) => path.includes('('))[1].text).toBe('mine\n');
+});
+
 test('a link leads nowhere once another document is on screen', async () => {
   const link = '[next](c.md) [[c]]\n';
   const C = 'C:\\notes\\c.md';

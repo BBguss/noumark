@@ -436,9 +436,11 @@ async function resolveConflict(doc, disk) {
     takeOver(doc, { ...disk, readOnly: null }, doc.source);
     return write(doc);
   }
+  let copied = null;
   if (choice === 'copy') {
     try {
-      const { raw } = joinEol(doc.source, doc.lastWritten, doc.eols);
+      copied = doc.source;
+      const { raw } = joinEol(copied, doc.lastWritten, doc.eols);
       const copy = await invoke('save_copy', { path: doc.path, text: raw, encoding: doc.encoding, label: t('conflict.copyLabel') });
       toast(t('conflict.copied', { name: basename(copy) }));
       refreshTree({ force: true });
@@ -448,11 +450,14 @@ async function resolveConflict(doc, disk) {
   }
   if (choice === null) return pause(doc);
   const mine = doc.source;
-  if (choice === 'disk' && mine !== stored) keepVersion(doc.path, mine);
-  update(doc, disk);
+  // What was typed while the copy was written is not in it, so it goes on here.
+  const typed = copied === null || disk.readOnly ? null : merge3(copied, mine, theirs);
+  if (typed === null && mine !== (copied ?? stored)) keepVersion(doc.path, mine);
+  update(doc, disk, typed ?? theirs);
   // Ctrl+Z brings it back.
   doc.undo.push(mine);
   if (doc.mode === 'edit') doc.steps = addStep(noSteps(), mine, doc.source);
+  if (isDirty(doc)) return write(doc);
   setSaveState(disk.readOnly ? 'readonly' : '', doc);
   return true;
 }
