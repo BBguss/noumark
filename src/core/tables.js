@@ -185,6 +185,12 @@ export function parseDelimited(text, sep) {
   return rows;
 }
 
+/** Whether commas can separate cells here: not in "12,5" or "f(a,b)", and not one in each of two lines. */
+function isCsv(text, rows) {
+  const plain = text.replace(/"(?:[^"]|"")*"/g, '""');
+  return !/\d,\d/.test(plain) && !/[([{][^)\]}\n]*,/.test(plain) && (rows.length > 2 || rows[0].length > 2);
+}
+
 /**
  * Rows from the clipboard when the text is clearly a table: at least two rows
  * with the same number of columns, two or more. Otherwise null, so ordinary
@@ -196,7 +202,7 @@ export function readRows(text) {
     if (!text.includes(sep)) continue;
     const rows = parseDelimited(text, sep);
     const cols = rows[0].length;
-    if (rows.length < 2 || cols < 2 || rows.some((r) => r.length !== cols)) continue;
+    if (rows.length < 2 || cols < 2 || rows.some((r) => r.length !== cols) || (sep === ',' && !isCsv(text, rows))) continue;
     // "Dear Ann, hello" and "Bye, Bob" also have one comma per line.
     const prose = sep === ',' && rows.some((r) => r.slice(1).some((c) => /^ \S/.test(c)));
     // "let a = 1;" and "Dear Sir," only end with one.
