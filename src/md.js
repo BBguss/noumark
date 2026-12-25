@@ -9,6 +9,7 @@ import nginx from 'highlight.js/lib/languages/nginx';
 import createDOMPurify from 'dompurify';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { callouts } from './core/callouts.js';
+import { wikiLinks } from './core/wikilinks.js';
 import { decodeUri, joinPath } from './paths.js';
 import { t } from './strings.js';
 import 'katex/dist/katex.min.css';
@@ -21,6 +22,7 @@ const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
 md.use(footnote);
 md.use(texmath, { engine: katex, delimiters: 'dollars' });
 md.use(callouts);
+md.use(wikiLinks);
 
 const esc = (s) => md.utils.escapeHtml(s);
 

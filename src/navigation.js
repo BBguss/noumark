@@ -1,6 +1,8 @@
 // Back / forward, jumping to headings and following links.
 
 import { invoke } from '@tauri-apps/api/core';
+import { errorText, links } from './core/api.js';
+import { splitWiki } from './core/wikilinks.js';
 import { openFile } from './document.js';
 import { $, scroller, toast } from './dom.js';
 import { basename, decodeUri } from './paths.js';
@@ -52,4 +54,25 @@ export async function handleLink(href) {
     await invoke('reveal', { path }).catch(failed);
     toast(t('link.revealed', { name: basename(path) }));
   } else toast(t(kind === 'network' ? 'link.network' : 'link.notFound', { link: decodeUri(p) }));
+}
+
+/** Opens the page of a wiki link, wherever it is in the folder. */
+export async function followWiki(href) {
+  const { page, heading } = splitWiki(decodeUri(href ?? ''));
+  // The outline has the id of every heading; its text is what the link names.
+  const jump = () => {
+    const same = (text) => text.trim().toLowerCase() === heading.toLowerCase();
+    const entry = heading && state.toc.find((h) => same(h.text));
+    if (entry) scrollToId(entry.id, !page);
+  };
+  if (!page) return jump();
+  if (!state.path || !state.root) return;
+  try {
+    const path = await links.resolveWiki(state.root, state.path, page);
+    if (!path) return toast(t('link.notFound', { link: page }));
+    if (path !== state.path) await openFile(path);
+    requestAnimationFrame(jump);
+  } catch (e) {
+    toast(t('link.failed', { error: errorText(e) }));
+  }
 }

@@ -10,7 +10,7 @@ import { pickFile } from './files.js';
 import { openFind, closeFind, runFind, stepFind } from './find.js';
 import { hydrateIcons } from './icons.js';
 import { setMode, applyShellStrings, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
-import { goBack, goForward, scrollToId, handleLink } from './navigation.js';
+import { goBack, goForward, scrollToId, handleLink, followWiki } from './navigation.js';
 import { onScroll } from './outline.js';
 import { palette, openPalette, closePalette, updatePalette, drawPalette, runPaletteItem } from './palette.js';
 import { MD_RE } from './paths.js';
@@ -58,7 +58,9 @@ function followLink(e) {
   const a = e.target.closest('a, area');
   if (!a) return;
   e.preventDefault();
-  handleLink(a.getAttribute('href') ?? a.getAttribute('xlink:href'));
+  const href = a.getAttribute('href') ?? a.getAttribute('xlink:href');
+  if (a.classList.contains('wikilink')) followWiki(href);
+  else handleLink(href);
 }
 docEl.addEventListener('auxclick', (e) => e.button === 1 && followLink(e));
 

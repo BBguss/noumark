@@ -6,7 +6,8 @@ import { icon } from './icons.js';
 import { align, sliceOf, textOffset, lineRange, rangeFromSource } from './srcmap.js';
 import { t, applyStrings } from './strings.js';
 
-const NO_EDIT = '.code-block, .mermaid, .katex, .frontmatter, .block-editor, .footnotes, pre';
+// Markers inside a wiki link would become part of the page's name.
+const NO_EDIT = '.code-block, .mermaid, .katex, .frontmatter, .block-editor, .footnotes, .wikilink, pre';
 const INLINE_HOST = 'p, h1, h2, h3, h4, h5, h6, td, th, li, dt, dd';
 const INLINE_EL = 'strong, b, em, i, s, del, code, a';
 const LINK_TAIL = /^\]\((<[^>]*>|[^)\s]*)(\s+(?:"[^"]*"|'[^']*'))?\)/;

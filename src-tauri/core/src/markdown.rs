@@ -403,6 +403,10 @@ impl Scanner<'_> {
             return None;
         }
         let end = i + 2 + body.len() + 2;
+        // [[1]](address), [[1]][ref] and [[^1]] already mean something else.
+        if body.starts_with('^') || matches!(self.b.get(end), Some(b'(' | b'[')) {
+            return None;
+        }
         let (target, alias) = match body.split_once('|') {
             // Inside a table the pipe is written as "\|".
             Some((t, a)) => (t.strip_suffix('\\').unwrap_or(t), a),
@@ -836,6 +840,8 @@ mod tests {
             one(Kind::Wiki, "Page#Part")
         );
         assert_eq!(dests("| [[Page\\|p]] |"), one(Kind::Wiki, "Page"));
+        assert_eq!(dests("[[1]](p.md)"), one(Kind::Link, "p.md"));
+        assert!(scan("text[[^1]]").is_empty());
         assert_eq!(
             dests("<a class='x' href=\"p.md\">x</a>"),
             one(Kind::Html, "p.md")
