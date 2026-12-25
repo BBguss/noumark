@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';
 
 let render;
@@ -52,6 +53,30 @@ describe('HTML in a document', () => {
   test('cannot pretend to be a formula or an editable block', () => {
     const el = dom('<div class="math" data-math="1" style="position:fixed"><b style="position:fixed">x</b></div>\n\n<p data-src="a.png" data-ln="0:9">y</p>\n\n<input type="checkbox" class="task" data-line="0">');
     expect(el.innerHTML).not.toMatch(/style=|data-math|data-src="a|data-ln="0:9|data-line/);
+  });
+
+  test('has no class names or data attributes of the app', () => {
+    const css = readdirSync('src', { recursive: true }).filter((f) => f.endsWith('.css')).map((f) => readFileSync(`src/${f}`, 'utf8')).join('\n');
+    const names = [...new Set([...css.matchAll(/\.(-?[a-z_][\w-]*)/gi)].map(([, name]) => name))];
+    expect(names.length).toBeGreaterThan(200);
+    const kept = names.filter((name) => dom(`<div class="${name}">x</div>`).querySelector('.' + name));
+    const LOOKS = /^(hljs|callout|footnotes?|fm|code|math|mermaid|task|language)(-|$)|^(frontmatter|numbered|eq-no|wikilink|done)$|_$/;
+    expect(kept.filter((name) => !LOOKS.test(name))).toEqual([]);
+    const el = dom('<p class="modal language-js menu" data-act="new" data-i18n="ask.later">x</p>\n\n<b class="menu">y</b>');
+    expect(el.querySelector('p').className).toBe('language-js');
+    expect(el.innerHTML).not.toMatch(/data-(?!src|ln)|menu/);
+  });
+
+  test('cannot open a layer above the app, or press its buttons', () => {
+    const el = dom('<dialog id="x" open>a</dialog>\n\n<div id="y" popover>b</div>\n\n<button command="show-modal" commandfor="user-content-x" popovertarget="user-content-y" popovertargetaction="show">c</button> <label for="btn-settings">d</label>');
+    expect(el.textContent.replace(/\s/g, '')).toBe('abcd');
+    expect(el.innerHTML).not.toMatch(/<dialog|popover|command|for=/);
+  });
+
+  test('what the renderer makes itself keeps its names', () => {
+    const el = dom('---\na: b\n---\n\n> [!TIP]\n> x[^1] [[Page]] $x$\n\n- [x] done\n\n```js\nfunction f() { return 1; }\n```\n\n```mermaid\ngraph\n```\n\n$$\nx\n$$ (1)\n\n[^1]: note\n');
+    for (const name of ['frontmatter', 'fm-row', 'fm-key', 'fm-val', 'callout.callout-tip', 'callout-title[data-label]', 'footnote-ref', 'wikilink', 'math .katex-html', 'task-item.done', 'task[data-line]', 'code-block .code-head .code-lang', 'code-copy', 'hljs .hljs-keyword', 'hljs-title.function_', 'mermaid[data-scheme] .mermaid-code', 'math-block.numbered .eq-no', 'footnotes-sep', 'footnotes .footnotes-list .footnote-item .footnote-backref'])
+      expect(el.querySelector('.' + name), name).not.toBeNull();
   });
 });
 

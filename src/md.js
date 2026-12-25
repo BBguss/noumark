@@ -41,7 +41,7 @@ const esc = (s) => md.utils.escapeHtml(s);
 // is different in every session. The sanitiser removes the key again.
 const KEY = `k${crypto.getRandomValues(new Uint32Array(2)).join('')}-`;
 const own = (value) => KEY + value;
-const OWN_ATTRS = new Set(['data-src', 'data-ln', 'data-line', 'data-math', 'data-raw']);
+const OWN_ATTRS = new Set(['data-src', 'data-ln', 'data-line', 'data-math', 'data-raw', 'data-copy']);
 
 /** The anchor GitHub gives a heading. */
 export const slugify = (text) =>
@@ -135,7 +135,7 @@ md.renderer.rules.fence = (tokens, idx) => {
   return (
     `<div class="code-block"${srcAttr}>` +
     `<div class="code-head"><span class="code-lang">${esc(lang || 'text')}</span>` +
-    `<button class="code-copy" type="button">${t('code.copy')}</button></div>` +
+    `<button class="code-copy" type="button" data-copy="${KEY}">${t('code.copy')}</button></div>` +
     `<pre><code class="hljs">${body}</code></pre></div>\n`
   );
 };
@@ -225,6 +225,13 @@ function imageUrl(src) {
   return convertFileSrc(path, 'docimg');
 }
 
+// How the document itself looks: the class names of this file, its plugins and
+// highlight.js. HTML in a document could use any other to look like a part of
+// the app, such as a dialog. The app has no use for them, and neither has it for
+// data attributes it doesn't know.
+const LOOKS = /^(?:hljs(?:-[\w-]+)?|[a-z]+_+|language-[\w+#.-]+|callout(?:-[a-z]+)?|footnotes?(?:-[a-z]+)?|frontmatter|fm-(?:row|key|val)|code-(?:block|head|lang|copy)|mermaid(?:-code)?|math(?:-block)?|numbered|eq-no|task(?:-item)?|done|wikilink)$/;
+const KNOWN_DATA = new Set(['data-scheme', 'data-label']);
+
 // Parents are cleaned before their children, so a data-math that is still there
 // is ours. The element itself isn't checked: its attributes are mid-cleaning.
 const inMath = (node) => !!node.parentElement?.closest('[data-math]');
@@ -234,6 +241,12 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
   if (OWN_ATTRS.has(name)) {
     if (value.startsWith(KEY)) attr.attrValue = value.slice(KEY.length);
     else attr.keepAttr = false;
+  } else if (name.startsWith('data-')) {
+    if (!KNOWN_DATA.has(name)) attr.keepAttr = false;
+  } else if (name === 'class') {
+    if (inMath(node)) return;
+    attr.attrValue = value.split(/\s+/).filter((c) => LOOKS.test(c)).join(' ');
+    if (!attr.attrValue) attr.keepAttr = false;
   } else if (name === 'style') {
     // Inline styles could cover the app's own controls. Table alignment and the
     // layout KaTeX computes are the only ones needed.
@@ -288,7 +301,9 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 });
 
 const SANITIZE = {
-  FORBID_TAGS: ['style', 'form'],
+  FORBID_TAGS: ['style', 'form', 'dialog'],
+  // These could open a layer above the app, or press one of its buttons.
+  FORBID_ATTR: ['popover', 'popovertarget', 'popovertargetaction', 'command', 'commandfor', 'for'],
   // Gives every id and name a prefix, see docTarget() in dom.js.
   SANITIZE_NAMED_PROPS: true,
 };

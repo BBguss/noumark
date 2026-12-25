@@ -46,7 +46,7 @@ docEl.addEventListener('click', (e) => {
     e.preventDefault();
     return toggleTask(Number(cb.dataset.line));
   }
-  const copy = e.target.closest('.code-block .code-copy');
+  const copy = e.target.closest('[data-copy]');
   if (copy) {
     const code = copy.closest('.code-block').querySelector('code').textContent;
     navigator.clipboard.writeText(code).then(() => {
