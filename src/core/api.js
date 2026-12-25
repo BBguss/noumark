@@ -28,7 +28,8 @@ export const history = {
 
 export const files = {
   create: (dir, name, content = '') => invoke('create_file', { dir, name, content }),
-  /** { path, links: [{ path, rel, links }] }: the new path and who links to the file. */
+  createFolder: (dir, name) => invoke('create_folder', { dir, name }),
+  /** Like trash(), for files only. { path, links: [{ path, rel, links }] }: the new path and who links to the file. */
   previewRename: (root, path, name) => invoke('rename_preview', { root, path, name }),
   /** `updateLinks` rewrites other files, so ask the user first. */
   async rename(root, path, name, updateLinks = false) {

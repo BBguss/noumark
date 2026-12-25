@@ -250,6 +250,14 @@ pub async fn create_file(
     .await
 }
 
+#[tauri::command]
+pub async fn create_folder(app: AppHandle, dir: String, name: String) -> Res<String> {
+    run(app, move |_| {
+        files::create_folder(Path::new(&dir), &name).map(text)
+    })
+    .await
+}
+
 /// Whether each file is still there. Null: no answer in time, or a network
 /// share that no document was opened from.
 #[tauri::command]

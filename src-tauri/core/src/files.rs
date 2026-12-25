@@ -32,8 +32,21 @@ pub fn create(dir: &Path, name: &str, content: &str) -> Result<PathBuf, String> 
     Ok(path)
 }
 
-/// The path a file gets when renamed, after checking that it is free.
+/// Creates a folder. An existing file or folder is never touched.
+pub fn create_folder(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = name.trim();
+    check_file_name(name)?;
+    let path = dir.join(name);
+    fs::create_dir(&path).map_err(|e| from_io(&e))?;
+    Ok(path)
+}
+
+/// The path a file gets when renamed, after checking that it is free. Folders
+/// are refused, because links into them would not be updated.
 pub fn rename_target(path: &Path, new_name: &str) -> Result<PathBuf, String> {
+    if path.is_dir() {
+        return Err(error::INVALID.into());
+    }
     let name = new_name.trim();
     let keep = path.extension().map(|e| e.to_string_lossy().into_owned());
     let name = match (Path::new(name).extension(), keep) {
@@ -208,6 +221,24 @@ mod tests {
             (d.read("c.md").as_str(), d.read("b.md").as_str()),
             ("x", "y")
         );
+    }
+
+    #[test]
+    fn folders_are_created_once_and_not_renamed() {
+        let d = TestDir::new();
+        let made = create_folder(d.path(), " Meeting notes ").unwrap();
+        assert_eq!(made, d.path().join("Meeting notes"));
+        d.file("Meeting notes/a.md", "x");
+        assert_eq!(
+            create_folder(d.path(), "Meeting notes"),
+            Err(error::EXISTS.into())
+        );
+        assert_eq!(d.read("Meeting notes/a.md"), "x");
+        assert!(create_folder(d.path(), "a/b").is_err());
+        assert!(create_folder(&d.path().join("none"), "a").is_err());
+        assert_eq!(rename_target(&made, "b"), Err(error::INVALID.into()));
+        assert!(trash(&made).is_err());
+        assert!(made.is_dir());
     }
 
     #[test]
