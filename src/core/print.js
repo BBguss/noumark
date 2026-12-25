@@ -1,8 +1,12 @@
-// Printing. "Save as PDF" is a printer in the same dialog, so this is the PDF
-// export too. print.css hides everything but the document.
+// Printing, and the export as PDF. print.css hides everything but the document.
 
+import { invoke } from '@tauri-apps/api/core';
 import './print.css';
 import { diagramCode, drawDiagram } from './diagrams.js';
+import { askTarget } from './saveas.js';
+
+/** Width and height in millimetres. */
+export const PAPERS = { a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4], legal: [215.9, 355.6] };
 
 const within = (ms, work) => Promise.race([work, new Promise((done) => setTimeout(done, ms))]);
 
@@ -71,4 +75,33 @@ export async function printDocument(options) {
     restore();
     throw e;
   }
+}
+
+/**
+ * Asks where, then writes the document as a PDF. Resolves to the path, or null
+ * if the user cancelled. Until then the page shows its light colours; whatever
+ * covers it does not get into the PDF.
+ * @param {object} o  as for preparePrint, and:
+ * @param {string} [o.dir]        where the save dialog starts
+ * @param {keyof PAPERS} [o.paper]
+ * @param {boolean} [o.landscape]
+ * @param {number} [o.margin]     in millimetres
+ */
+export async function exportPdf({ dir, paper = 'a4', landscape = false, margin = 18, ...options }) {
+  const path = await askTarget({ dir, name: options.title, ext: 'pdf', filter: 'PDF' });
+  if (!path) return null;
+  const [width, height] = PAPERS[paper];
+  const restore = await preparePrint(options);
+  // The page rule of print.css would win over the margin given to WebView2.
+  const style = document.createElement('style');
+  const room = (landscape ? width : height) - 2 * margin;
+  style.textContent = `@page { margin: ${margin}mm; } :root { --page-room: ${room}mm; }`;
+  document.head.append(style);
+  try {
+    await invoke('export_pdf', { path, paper: { width, height, margin, landscape } });
+  } finally {
+    style.remove();
+    restore();
+  }
+  return path;
 }

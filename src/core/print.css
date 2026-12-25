@@ -37,7 +37,7 @@
   .markdown .callout-title { break-after: avoid; }
   .markdown thead { display: table-header-group; }
   .markdown table { display: table; width: 100%; overflow: visible; }
-  .markdown :is(img, .mermaid svg) { max-width: 100% !important; max-height: 240mm; }
+  .markdown :is(img, .mermaid svg) { max-width: 100% !important; max-height: calc(var(--page-room, 250mm) - 10mm); }
   .markdown pre, .markdown pre code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
   .markdown .katex-display { overflow: visible; }
 

@@ -52,6 +52,7 @@ The core owns everything that touches the operating system. Logic that needs no 
 | `search.rs`, `walk.rs`, `jobs.rs` | Text search and checks over a folder. They have a budget, skip binary files and stop when a newer job of the same kind starts. Results go to the frontend file by file through a channel. |
 | `files.rs`, `assets.rs` | Creating files and folders, renaming and recycling files; pictures saved in a folder next to a document, `assets/` unless the setting says otherwise. |
 | `probe.rs` | Which of the recent files are still there. A drive that doesn't answer in 1.5 seconds counts as unknown and is not asked again until it does. |
+| `../src/pdf.rs` | Not in the core crate: writes the page as a PDF with WebView2's print engine. |
 | `error.rs` | Errors are short codes. `errorText()` in `src/core/api.js` turns them into text in the chosen language. |
 
 ## Frontend (`src/`)
@@ -97,7 +98,7 @@ Mermaid is imported lazily, only when a document contains a diagram.
 | `findreplace.js`, `tables.js`, `smart-paste.js`, `insert-menu.js`, `toc.js`, `images.js` | Editing Markdown source: each takes the text and a position, and returns the new text |
 | `callouts.js`, `wikilinks.js` | Plugins for markdown-it |
 | `diff.js`, `viewer.js`, `diagrams.js` | Rows of a comparison; zooming a picture; diagrams as SVG and PNG |
-| `export-html.js`, `print.js`, `print.css` | The document as one HTML file, and on paper |
+| `export-html.js`, `print.js`, `print.css` | The document as one HTML file, on paper and as PDF |
 
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.

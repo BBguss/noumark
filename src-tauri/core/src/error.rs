@@ -17,6 +17,7 @@ pub const NAME_EMPTY: &str = "nameEmpty";
 pub const NAME_LONG: &str = "nameLong";
 pub const NAME_RESERVED: &str = "nameReserved";
 pub const NOT_IMAGE: &str = "notImage";
+pub const PDF: &str = "pdf";
 pub const REFUSED: &str = "refused";
 pub const SAVE_FIRST: &str = "saveFirst";
 pub const SEARCH_EMPTY: &str = "searchEmpty";

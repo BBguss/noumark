@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod pdf;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -401,6 +402,7 @@ fn main() {
             commands::add_image,
             commands::image_data,
             commands::save_png,
+            pdf::export_pdf,
             take_pending,
             set_background,
             read_document,

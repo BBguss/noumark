@@ -278,6 +278,7 @@ export const STRINGS = {
 
     'error.refused': 'Noumark does not open this kind of address or file',
     'error.tooLarge': 'The file is too large for Noumark',
+    'error.pdf': 'The PDF could not be written. Is it open in another program?',
     'recents.pinned': 'Pinned',
     'recents.today': 'Today',
     'recents.yesterday': 'Yesterday',
@@ -552,6 +553,7 @@ export const STRINGS = {
 
     'error.refused': 'Noumark tidak membuka jenis alamat atau file ini',
     'error.tooLarge': 'File ini terlalu besar untuk Noumark',
+    'error.pdf': 'PDF tidak bisa ditulis. Apakah sedang dibuka di program lain?',
     'recents.pinned': 'Disematkan',
     'recents.today': 'Hari ini',
     'recents.yesterday': 'Kemarin',
