@@ -51,12 +51,13 @@ export function selectRange(range) {
 export const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
 let toastTimer;
+/** A short message. A longer one stays longer. */
 export function toast(msg) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(2600, msg.length * 60));
 }
 
 export const isDark = () => document.documentElement.dataset.theme === 'dark';

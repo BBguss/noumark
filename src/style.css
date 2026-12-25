@@ -770,7 +770,8 @@ kbd {
 #toast {
   position: fixed; left: 50%; bottom: 44px; z-index: 60;
   transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
-  padding: 9px 16px; border-radius: 999px; font-size: 12.5px;
+  width: max-content; max-width: min(640px, calc(100vw - 48px)); overflow-wrap: anywhere;
+  padding: 9px 16px; border-radius: 18px; font-size: 12.5px; line-height: 1.4;
   background: var(--text); color: var(--bg-solid);
   box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.35);
   transition: opacity 0.2s, transform 0.25s var(--ease);
