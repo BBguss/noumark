@@ -78,6 +78,13 @@ pub fn temp_path(path: &Path) -> PathBuf {
     }
 }
 
+/// Puts the finished file `temp` in the place of `path`. It is on the disk
+/// before that, so even a power cut leaves the old or the new file.
+pub fn put(temp: &Path, path: &Path) -> io::Result<()> {
+    OpenOptions::new().write(true).open(temp)?.sync_all()?;
+    fs::rename(temp, path)
+}
+
 /// Writes through a temporary file in the same folder, so a crash or a full
 /// disk leaves either the old or the new content, never half of it.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {

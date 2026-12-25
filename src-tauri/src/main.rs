@@ -12,7 +12,7 @@ use std::time::Duration;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use noumark_core::document::{self, Document, Outcome};
 use noumark_core::error::{from_io, REFUSED};
-use noumark_core::fsutil::moved;
+use noumark_core::fsutil::{moved, write_atomic};
 use noumark_core::links::{self, Link};
 use noumark_core::paths::{self, normalize, percent_decode};
 use noumark_core::scan::{scan, Limits, Scan};
@@ -125,7 +125,7 @@ fn save_window(win: &Window) {
         let _ = fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_string(&st) {
-        let _ = fs::write(file, json);
+        let _ = write_atomic(&file, json.as_bytes());
     }
 }
 

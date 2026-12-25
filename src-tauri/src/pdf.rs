@@ -1,8 +1,9 @@
 //! Writes the page as a PDF with the print engine of WebView2.
 
 use std::path::PathBuf;
+use std::{fs, io};
 
-use noumark_core::error;
+use noumark_core::{error, fsutil};
 use serde::Deserialize;
 use tauri::WebviewWindow;
 
@@ -27,7 +28,21 @@ pub async fn export_pdf(window: WebviewWindow, path: PathBuf, paper: Paper) -> R
     if !is_pdf || !path.is_absolute() {
         return Err(error::INVALID.into());
     }
-    print(&window, path, paper).await
+    // The print engine writes bit by bit, so it gets a file of its own. A PDF
+    // that is replaced stays as it is until the new one is complete.
+    let temp = fsutil::temp_path(&path).with_extension("pdf");
+    let done = print(&window, temp.clone(), paper).await.and_then(|()| {
+        fsutil::put(&temp, &path).map_err(|e| match e.kind() {
+            // 32: used by another program.
+            io::ErrorKind::PermissionDenied => error::PDF.into(),
+            _ if e.raw_os_error() == Some(32) => error::PDF.into(),
+            _ => error::from_io(&e),
+        })
+    });
+    if done.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    done
 }
 
 #[cfg(windows)]
@@ -66,7 +81,7 @@ fn start(
     let handler = PrintToPdfCompletedHandler::create(Box::new(move |result, written| {
         let _ = done.send(match result {
             Ok(()) if written => Ok(()),
-            // No reason is given. Most often another program has the file open.
+            // No reason is given.
             Ok(()) => Err(error::PDF.into()),
             Err(e) => Err(e.message()),
         });
