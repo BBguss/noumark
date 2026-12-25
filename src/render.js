@@ -7,13 +7,13 @@ import { render } from './md.js';
 import { buildToc, onScroll } from './outline.js';
 import { dirname } from './paths.js';
 import { prefs } from './prefs.js';
-import { state, sourceLines, blockText } from './state.js';
+import { isOpen, state, sourceLines, blockText } from './state.js';
 import { t } from './strings.js';
 
 export function renderDoc({ flash = false } = {}) {
-  if (!state.path) return;
+  if (!isOpen()) return;
   fmtbar?.hide();
-  const { html, toc, words } = render(state.source, { dir: dirname(state.path), root: state.docRoot, dark: isDark() });
+  const { html, toc, words } = render(state.source, { dir: state.path ? dirname(state.path) : '', root: state.docRoot, dark: isDark() });
   docEl.innerHTML = html;
   state.rendered = state.source;
   state.toc = toc;
@@ -88,7 +88,7 @@ export function fitWide() {
     el.classList.remove('wide');
     el.style.removeProperty('--w');
   }
-  if (!prefs.wideBlocks || !state.path || !els.length) return;
+  if (!prefs.wideBlocks || !isOpen() || !els.length) return;
   const cs = getComputedStyle(docEl);
   const col = docEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const avail = scroller.clientWidth - 56;

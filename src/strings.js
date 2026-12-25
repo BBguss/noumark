@@ -18,6 +18,7 @@ export const STRINGS = {
     'files.truncated': 'This folder is very large; not all files are listed.',
 
     'bar.files': 'Files (Ctrl+B)',
+    'bar.file': 'File menu',
     'bar.back': 'Back (Alt+←)',
     'bar.forward': 'Forward (Alt+→)',
     'bar.palette': 'Command palette (Ctrl+K)',
@@ -31,6 +32,20 @@ export const STRINGS = {
     'bar.maximize': 'Maximize',
     'bar.close': 'Close',
     'bar.resizer': 'Drag to resize · double-click to reset',
+
+    'tab.list': 'Open files',
+    'tab.new': 'New tab',
+    'tab.all': 'All open tabs',
+    'tab.close': 'Close tab',
+    'tab.closeOthers': 'Close other tabs',
+    'tab.reopen': 'Reopen closed tab',
+    'tab.untitled': 'Untitled {n}',
+
+    'file.new': 'New file',
+    'file.open': 'Open file…',
+    'file.saveAs': 'Save as…',
+    'file.reveal': 'Show in folder',
+    'file.copyPath': 'Copy file path',
 
     'editor.placeholder': 'Start writing…',
     'editor.block': 'Editing Markdown',
@@ -52,6 +67,13 @@ export const STRINGS = {
     'save.readonly': 'Read-only',
     'save.error': 'Save failed',
     'save.failed': 'Save failed: {error}',
+    'save.new': 'Not saved to a file yet',
+    'save.asDone': 'Saved as {name}',
+    'save.asOpen': '{name} is open in another tab. Close it first or choose another name.',
+    'save.asChanged': 'the file was changed by another program at the same moment',
+
+    'draft.failed': 'Cannot keep a draft of your text: {error}',
+    'draft.recovered': 'Unsaved text from last time was brought back: {n}',
 
     'open.failed': 'Cannot open file: {error}',
     'open.markdown': 'Markdown',
@@ -66,6 +88,7 @@ export const STRINGS = {
     'readonly.undecodable': "This file is damaged or isn't text, so it can't be edited here",
 
     'ask.later': 'Decide later',
+    'ask.cancel': 'Cancel',
     'ask.discard': 'Discard my changes',
     'conflict.title': '{name} was changed by another program',
     'conflict.text': 'It changed the same lines as you. Nothing has been saved yet. Which version do you want to keep?',
@@ -82,6 +105,10 @@ export const STRINGS = {
     'encoding.convert': 'Convert to UTF-8 and save',
     'leave.title': 'Your changes are not saved',
     'leave.retry': 'Try again',
+    'close.title': 'Save {name}?',
+    'close.text': 'It has no file yet. Without saving, its text is gone.',
+    'close.save': 'Save…',
+    'close.discard': "Don't save",
 
     'link.notFound': 'Link not found: {link}',
     'link.noHeading': 'No heading “{name}” in this document',
@@ -233,6 +260,7 @@ export const STRINGS = {
     'files.truncated': 'Folder ini sangat besar; tidak semua file ditampilkan.',
 
     'bar.files': 'File (Ctrl+B)',
+    'bar.file': 'Menu File',
     'bar.back': 'Kembali (Alt+←)',
     'bar.forward': 'Maju (Alt+→)',
     'bar.palette': 'Palet perintah (Ctrl+K)',
@@ -246,6 +274,20 @@ export const STRINGS = {
     'bar.maximize': 'Besarkan',
     'bar.close': 'Tutup',
     'bar.resizer': 'Seret untuk mengubah lebar · klik dua kali untuk mengembalikan',
+
+    'tab.list': 'File yang terbuka',
+    'tab.new': 'Tab baru',
+    'tab.all': 'Semua tab yang terbuka',
+    'tab.close': 'Tutup tab',
+    'tab.closeOthers': 'Tutup tab lainnya',
+    'tab.reopen': 'Buka lagi tab yang ditutup',
+    'tab.untitled': 'Tanpa judul {n}',
+
+    'file.new': 'File baru',
+    'file.open': 'Buka file…',
+    'file.saveAs': 'Simpan sebagai…',
+    'file.reveal': 'Tampilkan di folder',
+    'file.copyPath': 'Salin lokasi file',
 
     'editor.placeholder': 'Mulai menulis…',
     'editor.block': 'Mengedit Markdown',
@@ -267,6 +309,13 @@ export const STRINGS = {
     'save.readonly': 'Hanya baca',
     'save.error': 'Gagal menyimpan',
     'save.failed': 'Gagal menyimpan: {error}',
+    'save.new': 'Belum disimpan ke file',
+    'save.asDone': 'Disimpan sebagai {name}',
+    'save.asOpen': '{name} terbuka di tab lain. Tutup dulu atau pilih nama lain.',
+    'save.asChanged': 'file itu diubah program lain pada saat yang sama',
+
+    'draft.failed': 'Tidak bisa menyimpan draf teks Anda: {error}',
+    'draft.recovered': 'Teks yang belum tersimpan dikembalikan: {n}',
 
     'open.failed': 'Tidak bisa membuka file: {error}',
     'open.markdown': 'Markdown',
@@ -281,6 +330,7 @@ export const STRINGS = {
     'readonly.undecodable': 'File ini rusak atau bukan teks, jadi tidak bisa diedit di sini',
 
     'ask.later': 'Putuskan nanti',
+    'ask.cancel': 'Batal',
     'ask.discard': 'Buang perubahan saya',
     'conflict.title': '{name} diubah oleh program lain',
     'conflict.text': 'Baris yang diubah sama dengan yang Anda ubah. Belum ada yang disimpan. Versi mana yang ingin dipakai?',
@@ -297,6 +347,10 @@ export const STRINGS = {
     'encoding.convert': 'Ubah ke UTF-8 dan simpan',
     'leave.title': 'Perubahan Anda belum tersimpan',
     'leave.retry': 'Coba lagi',
+    'close.title': 'Simpan {name}?',
+    'close.text': 'Dokumen ini belum punya file. Tanpa disimpan, teksnya hilang.',
+    'close.save': 'Simpan…',
+    'close.discard': 'Jangan simpan',
 
     'link.notFound': 'Tautan tidak ditemukan: {link}',
     'link.noHeading': 'Tidak ada judul “{name}” di dokumen ini',

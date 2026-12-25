@@ -6,7 +6,7 @@ import { docEl, setText, sourceEl, toast } from './dom.js';
 import { createFormatBar } from './format.js';
 import { dirname } from './paths.js';
 import { renderDoc } from './render.js';
-import { state, sourceLines } from './state.js';
+import { isOpen, state, sourceLines } from './state.js';
 import { t } from './strings.js';
 
 function autosize(ta) {
@@ -47,7 +47,7 @@ export function startBlockEdit(el) {
     } else if (e.key === 'Enter' && e.ctrlKey) {
       e.preventDefault();
       commitBlockEdit();
-    } else if (e.key === 'Tab') {
+    } else if (e.key === 'Tab' && !e.ctrlKey) {
       e.preventDefault();
       insertAtCursor(ta, '  ');
     }
@@ -140,7 +140,7 @@ export const redo = () => stepHistory(state.redo, state.undo, 'redo.nothing');
 
 export const fmtbar = createFormatBar({
   docEl,
-  enabled: () => state.mode === 'read' && !!state.path && !state.blockEdit && !state.readOnly,
+  enabled: () => state.mode === 'read' && isOpen() && !state.blockEdit && !state.readOnly,
   getSource: () => state.source,
   commit: (next) => commitSource(next),
   docDir: () => state.path && dirname(state.path),

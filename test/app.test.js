@@ -39,5 +39,5 @@ test('the command palette lists commands in the chosen language', async () => {
   const app = await bootApp({ prefs: { lang: 'id' } });
   app.key('k', { ctrlKey: true, shiftKey: true });
   await until(() => app.$('.pal-item'));
-  expect(app.$('.pal-title').textContent).toBe('Buka file…');
+  expect(app.$('.pal-title').textContent).toBe('File baru');
 });

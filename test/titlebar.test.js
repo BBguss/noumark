@@ -39,11 +39,11 @@ beforeAll(() => {
 });
 
 describe('dragging the window by its title bar', () => {
-  test('works on the bar, both button groups, the logo and the title', () => {
+  test('works on the bar, both button groups, the title and the strip behind the tabs', () => {
     expect(drags(bar)).toBe(true);
     const groups = [...bar.querySelectorAll(':scope > .tb-group')];
     expect(groups).toHaveLength(2);
-    for (const el of [...groups, ...bar.querySelectorAll('.brand, .brand-mark, .tb-title, #doc-title, #save-state')]) {
+    for (const el of [...groups, ...bar.querySelectorAll('#tabs, #doc-title, .tabs-scroll, .drag-gap')]) {
       expect(drags(el), el.id || el.className).toBe(true);
     }
   });
@@ -54,6 +54,17 @@ describe('dragging the window by its title bar', () => {
     for (const el of inside) expect(drags(el), el.id || el.outerHTML).toBe(false);
     // Back and Forward start out disabled and block the drag all the same.
     expect(bar.querySelector('#btn-back').disabled).toBe(true);
+  });
+
+  test('never starts on a tab, but a strip behind the tabs always stays free', () => {
+    const tab = doc.createElement('div');
+    tab.setAttribute('role', 'tab');
+    tab.append(doc.createElement('span'));
+    bar.querySelector('.tabs-scroll').append(tab);
+    expect(drags(tab)).toBe(false);
+    expect(drags(tab.firstChild)).toBe(false);
+    tab.remove();
+    expect(read('src/style.css')).toMatch(/\.drag-gap \{ flex: 1 0 120px;/);
   });
 
   test('stays possible while Settings is open: the panel starts below the bar', () => {

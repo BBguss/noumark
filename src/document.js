@@ -5,85 +5,124 @@
 // Then both sets of changes are merged, or the user decides.
 
 import { invoke } from '@tauri-apps/api/core';
+import { files } from './core/api.js';
+import { samePath } from './core/documents.js';
+import { touchRecent } from './core/recents.js';
 import { ask } from './dialog.js';
 import { win, $, app, scroller, sourceEl, toast, setText } from './dom.js';
 import { beginSession, commitBlockEdit } from './editing.js';
-import { addRecent } from './files.js';
+import { saveAs } from './files.js';
+import { showMode } from './layout.js';
 import { joinEol, merge3, splitEol } from './lines.js';
 import { updateNav, scrollToId } from './navigation.js';
-import { basename } from './paths.js';
+import { basename, dirname } from './paths.js';
 import { renderDoc } from './render.js';
-import { state } from './state.js';
+import { isOpen, newDocument, state } from './state.js';
 import { t } from './strings.js';
-import { loadTree, refreshTree } from './tree.js';
+import { activeTab, addTab, isTurn, nextTurn, showTab, tabName, tabOf, track } from './tabs.js';
+import { loadTree, refreshTree, renderTree } from './tree.js';
+import { showWelcome } from './welcome.js';
 
-export const isDirty = () => !!state.path && state.source !== state.lastWritten;
+export const isDirty = () => isOpen() && state.source !== state.lastWritten;
 
-let openSeq = 0;
+export const readFile = (path) => invoke('read_document', { path });
 
-/** Returns 'opened', 'failed', 'unsaved' (stayed at the current file) or 'superseded'. */
+/**
+ * Opens a file in the tab on screen, or in a new tab next to it when asked to
+ * (`newTab`) or when the tab holds text that has no file yet. A file that is
+ * open already is only shown.
+ *
+ * Returns 'opened', 'failed', 'unsaved' (stayed at the current file),
+ * 'superseded', or 'elsewhere' (shown in the tab it was open in).
+ */
 export async function openFile(path, opts = {}) {
-  const seq = ++openSeq;
+  const open = tabOf(path);
+  if (open && open !== activeTab()) {
+    const result = await showTab(open.id, opts);
+    return result === 'opened' ? 'elsewhere' : result;
+  }
+  const beside = isOpen() && !open && (opts.newTab || (!state.path && isDirty()));
+  const turn = nextTurn();
   let doc;
   do {
     // Save first: this may be a link to the document that is open already.
-    if (!(await settle())) return 'unsaved';
+    if (beside) await setAside();
+    else if (!(await settle())) return 'unsaved';
     try {
-      doc = await invoke('read_document', { path });
+      doc = await readFile(path);
     } catch (e) {
       toast(t('open.failed', { error: e }));
       return 'failed';
     }
-    if (seq !== openSeq) return 'superseded';
-  } while (state.blockEdit || isDirty());
+    if (!isTurn(turn)) return 'superseded';
+  } while (state.blockEdit || (beside ? needsSaving() : isDirty()));
 
-  if (state.path && opts.push !== false && state.path !== path) {
+  if (beside) addTab();
+  else if (state.path && opts.push !== false && !samePath(state.path, path)) {
     state.back.push({ path: state.path, scroll: scroller.scrollTop });
     state.fwd = [];
   }
   clearTimeout(state.saveTimer);
-  state.path = path;
-  state.undo = [];
-  state.redo = [];
-  state.blocks = new Set();
-  state.paused = false;
-  state.saveError = null;
-  takeOver(doc);
-  app.classList.remove('welcome');
+  const { back, fwd } = state;
+  const mode = state.path ? state.mode : 'read';
+  Object.assign(state, newDocument(), { path, back, fwd, mode }, fromDisk(doc));
+  present(opts);
+  return 'opened';
+}
 
+/** Puts the document in `state` on screen, or the start screen if there is none. */
+export function present({ scroll = 0, hash } = {}) {
+  const { path } = state;
+  showMode();
+  sourceEl.readOnly = !!state.readOnly;
   if (state.mode === 'edit') {
-    sourceEl.value = state.source;
-    beginSession();
+    // Setting the same text again would empty the editor's own undo list.
+    if (sourceEl.value !== state.source) sourceEl.value = state.source;
+    if (state.sessionStart === null) beginSession();
+    if (state.caret) {
+      sourceEl.setSelectionRange(state.caret[0], state.caret[1]);
+      sourceEl.scrollTop = state.caret[2];
+    }
   }
-  renderDoc();
+  app.classList.toggle('welcome', !isOpen());
+  if (isOpen()) renderDoc();
+  else showWelcome();
   requestAnimationFrame(() => {
-    scroller.scrollTop = opts.scroll ?? 0;
-    if (opts.hash) scrollToId(opts.hash, false);
+    if (state.path !== path) return;
+    scroller.scrollTop = scroll;
+    if (hash) scrollToId(hash, false);
   });
 
-  const name = basename(path);
-  $('#doc-title').textContent = name;
-  $('#st-path').textContent = path;
-  win.setTitle(`${name} — Noumark`).catch(() => {});
-  setSaveState(doc.readOnly ? 'readonly' : '');
+  const name = isOpen() ? tabName(state) : '';
+  $('#st-path').textContent = path ?? '';
+  win.setTitle(name ? `${name} — Noumark` : 'Noumark').catch(() => {});
+  showSaveState();
   updateNav();
-  addRecent(path);
+  if (isDirty() && !state.paused) scheduleSave();
+  if (!path) return renderTree();
+  touchRecent(path);
   invoke('watch_file', { path }).catch(() => {});
   loadTree(path);
-  return 'opened';
+}
+
+/** The document fields that describe the version on disk. */
+export function fromDisk(doc) {
+  const { text, eols } = splitEol(doc.text);
+  return {
+    source: text,
+    lastWritten: text,
+    eols,
+    encoding: doc.encoding,
+    stamp: doc.stamp,
+    docRoot: doc.root,
+    readOnly: doc.readOnly,
+    pendingReload: false,
+  };
 }
 
 /** Makes `doc` the known version on disk, and `source` the text to go on with. */
 function takeOver(doc, source) {
-  const { text, eols } = splitEol(doc.text);
-  state.source = source ?? text;
-  state.lastWritten = text;
-  state.eols = eols;
-  state.encoding = doc.encoding;
-  state.stamp = doc.stamp;
-  state.docRoot = doc.root;
-  state.readOnly = doc.readOnly;
-  state.pendingReload = false;
+  Object.assign(state, fromDisk(doc), source === undefined ? {} : { source });
   sourceEl.readOnly = !!doc.readOnly;
 }
 
@@ -119,10 +158,19 @@ export function setSaveState(s) {
   el.dataset.state = s;
   el.textContent = s ? t(`save.${s}`) : '';
   if (s === 'saved') setTimeout(() => el.dataset.state === 'saved' && setSaveState(''), 1600);
+  track();
 }
 
+/** The state of a document at rest, for example after switching tabs. */
+export function showSaveState() {
+  const { path, paused, saveError, readOnly } = state;
+  if (!isOpen()) return setSaveState('');
+  setSaveState(!path ? 'new' : saveError ? 'error' : paused ? 'paused' : readOnly ? 'readonly' : '');
+}
+
+/** Saves a moment after the last change. Text without a file is kept as a draft. */
 export function scheduleSave(immediate = false) {
-  if (state.paused) return; // until the user decides, see pause()
+  if (!state.path || state.paused) return showSaveState(); // until the user decides
   clearTimeout(state.saveTimer);
   setSaveState('editing');
   state.saveTimer = setTimeout(save, immediate ? 0 : 600);
@@ -135,7 +183,7 @@ export async function save() {
   clearTimeout(state.saveTimer);
   while (saving) await saving;
   if (!isDirty()) {
-    if (!state.readOnly) setSaveState(state.path ? 'saved' : '');
+    if (state.path && !state.readOnly) setSaveState('saved');
     return true;
   }
   saving = write().finally(() => (saving = null));
@@ -151,10 +199,31 @@ export async function flushSave() {
   return true;
 }
 
+/** What Ctrl+S does: also finishes the block being edited, and asks for a file if there is none. */
+export function saveNow() {
+  if (state.blockEdit) commitBlockEdit();
+  if (state.path) return flushSave();
+  return isOpen() && saveAs();
+}
+
+/** Whether text of the open document would still reach its file by itself. */
+export const needsSaving = () => !!saving || !!state.blockEdit || (!!state.path && isDirty() && !state.paused && !state.saveError);
+
+/**
+ * Before another tab is shown. Saves what can be saved. The rest stays in the
+ * tab and as a draft, so there is nothing to ask.
+ */
+export async function setAside() {
+  if (state.blockEdit) commitBlockEdit();
+  while (saving) await saving;
+  if (state.path && isDirty() && !state.paused) await save();
+}
+
 /** Finishes open edits. Resolves to whether the document can be left without losing any. */
 export async function settle() {
   if (state.blockEdit) commitBlockEdit();
   if (!isDirty() && !saving) return true;
+  if (!state.path) return settleNew();
   if (await flushSave()) return true;
   if (!state.saveError) return false; // the user wants to decide later
   const choice = await ask({
@@ -163,6 +232,17 @@ export async function settle() {
     buttons: [['retry', t('leave.retry')], ['discard', t('ask.discard')]],
   });
   if (choice === 'retry') return settle();
+  return choice === 'discard' && discard();
+}
+
+async function settleNew() {
+  const choice = await ask({
+    title: t('close.title', { name: tabName(state) }),
+    text: t('close.text'),
+    buttons: [['save', t('close.save')], ['discard', t('close.discard')]],
+    later: t('ask.cancel'),
+  });
+  if (choice === 'save') return saveAs();
   return choice === 'discard' && discard();
 }
 
@@ -212,6 +292,36 @@ function failed(error) {
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(save, 5000);
   return false;
+}
+
+/**
+ * Writes the open document to another file, which becomes the file of its tab.
+ * The old file keeps what it has. Replacing `path` must be confirmed already.
+ */
+export async function writeAs(path) {
+  while (saving) await saving;
+  clearTimeout(state.saveTimer);
+  const from = state.path;
+  let text = joinEol(state.source, state.lastWritten, state.eols).raw;
+  if (from && !samePath(dirname(from), dirname(path))) text = (await files.rebaseLinks(text, from, path)).source;
+  const put = (encoding, base) => invoke('save_document', { path, text, encoding, base });
+  let { encoding } = state;
+  let stamp = null;
+  let result = await put(encoding, stamp);
+  // A file that is there already, and a character its encoding doesn't have.
+  for (let i = 0; i < 2 && result.status !== 'saved'; i++) {
+    if (result.status === 'conflict') stamp = result.disk.stamp;
+    if (result.status === 'unencodable') encoding = 'utf-8';
+    result = await put(encoding, stamp);
+  }
+  if (result.status !== 'saved') throw t('save.asChanged');
+  const doc = await readFile(path);
+  const { value, selectionStart, selectionEnd, scrollTop } = sourceEl;
+  Object.assign(state, { path, untitled: null, saveError: null, paused: false });
+  takeOver(doc);
+  state.caret = value === state.source ? [selectionStart, selectionEnd, scrollTop] : null;
+  present({ scroll: scroller.scrollTop });
+  refreshTree({ force: true });
 }
 
 async function resolveConflict(disk) {

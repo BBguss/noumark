@@ -18,8 +18,9 @@ async function step(from, to) {
   const here = { path: state.path, scroll: scroller.scrollTop };
   to.push(here);
   const result = await openFile(next.path, { push: false, scroll: next.scroll });
-  if (result === 'unsaved') from.push(next);
-  if (result === 'unsaved' || result === 'failed') to.splice(to.indexOf(here), 1);
+  // Shown in a tab of its own: this one stays where it is.
+  if (result === 'unsaved' || result === 'elsewhere') from.push(next);
+  if (result !== 'opened') to.splice(to.indexOf(here), 1);
   updateNav();
 }
 
@@ -49,7 +50,8 @@ export function scrollToId(id, smooth = true) {
   el.classList.add('flash');
 }
 
-export async function handleLink(href) {
+/** Follows a link of the document. `newTab` opens Markdown files in a tab of their own. */
+export async function handleLink(href, { newTab = false } = {}) {
   if (!href) return;
   if (href.startsWith('#')) return scrollToId(decodeUri(href.slice(1)));
   const failed = (e) => toast(t('link.failed', { error: e }));
@@ -58,7 +60,7 @@ export async function handleLink(href) {
   const [p, hash] = href.split('#');
   if (!p) return;
   const { kind, path } = await invoke('resolve_link', { from: state.path, href: p });
-  if (kind === 'markdown') openFile(path, { hash: hash && decodeUri(hash) });
+  if (kind === 'markdown') openFile(path, { hash: hash && decodeUri(hash), newTab });
   else if (kind === 'open') invoke('open_path', { path }).catch(failed);
   else if (kind === 'reveal') {
     // Programs, scripts, shortcuts and unknown types never start from a link.

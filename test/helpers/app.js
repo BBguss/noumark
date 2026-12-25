@@ -65,16 +65,19 @@ function forgetEarlierApps() {
  * @param {string} [o.open]   file passed on the command line
  * @param {object} [o.prefs]  stored preferences
  * @param {Record<string, Function>} [o.commands]  overrides for IPC commands
+ * @param {object[]} [o.drafts]  drafts from last time
+ * @param {boolean} [o.keepStorage]  start again with what the last app stored
  */
-export async function bootApp({ files = {}, open, prefs = {}, commands = {} } = {}) {
+export async function bootApp({ files = {}, open, prefs = {}, commands = {}, drafts: kept = [], keepStorage = false } = {}) {
   stubBrowser();
   forgetEarlierApps();
   vi.resetModules();
-  localStorage.clear();
+  if (!keepStorage) localStorage.clear();
   for (const [k, v] of Object.entries(prefs)) localStorage.setItem(`noumark.${k}`, JSON.stringify(v));
   document.documentElement.innerHTML = html.replace(/^[\s\S]*?<html[^>]*>|<\/html>[\s\S]*$/g, '').replace(/<script[^>]*><\/script>/, '');
 
   const disk = new Map(Object.entries(files));
+  const drafts = new Map(kept.map((d) => [d.id, d]));
   const calls = [];
   const callbacks = new Map();
   const listeners = [];
@@ -113,6 +116,14 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {} } = 
     open_external: () => null,
     open_path: () => null,
     reveal: () => null,
+    rebase_links: ({ source }) => ({ source, links: 0 }),
+    draft_save: ({ draft }) => void drafts.set(draft.id, { ...draft, savedAt: 1 }),
+    draft_list: () => [...drafts.values()].map(({ content, ...d }) => ({ ...d, size: content.length, preview: content.slice(0, 80) })),
+    draft_load: ({ id }) => {
+      if (!drafts.has(id)) throw { kind: 'missing', message: 'no such draft' };
+      return drafts.get(id);
+    },
+    draft_discard: ({ id }) => void drafts.delete(id),
     'plugin:event|listen': ({ event, handler }) => {
       listeners.push({ event, handler });
       return handler;
@@ -137,12 +148,13 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {} } = 
   await import('../../src/main.js');
   const { state } = await import('../../src/state.js');
   const $ = (s) => document.querySelector(s);
-  await until(() => (open && files[open] !== undefined ? state.path && $('#doc').childElementCount : $('#app').classList.contains('welcome')), 'the app to start');
+  await until(() => (open && files[open] !== undefined ? state.path && $('#doc').childElementCount : state.path || state.untitled !== null || $('#app').classList.contains('welcome')), 'the app to start');
 
   return {
     $,
     state,
     disk,
+    drafts,
     onDisk: (p) => read(p).text,
     calls,
     called: (cmd) => calls.filter(([c]) => c === cmd).map(([, a]) => a),

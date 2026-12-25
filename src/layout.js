@@ -1,6 +1,7 @@
 // Reading / editing mode, theme, zoom, widths and side panels.
 
 import { invoke } from '@tauri-apps/api/core';
+import { showSaveState } from './document.js';
 import { win, $, app, docEl, sourceEl, toast } from './dom.js';
 import { beginSession, commitBlockEdit, endSession, fmtbar } from './editing.js';
 import { icon } from './icons.js';
@@ -8,18 +9,18 @@ import { onScroll } from './outline.js';
 import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
 import { renderDoc, fitWide } from './render.js';
 import { rebuildSettings, syncSettings } from './settings.js';
-import { state } from './state.js';
+import { isOpen, state } from './state.js';
 import { t, applyStrings } from './strings.js';
 import { WIDTHS, WIDTH_MIN, WIDTH_MAX, applyPalette, accentColor } from './theme.js';
+import { paintTabs } from './tabbar.js';
 import { renderTree } from './tree.js';
 import { showWelcome } from './welcome.js';
 
 export function setMode(mode) {
-  if (!state.path) return;
+  if (!isOpen()) return;
   if (state.blockEdit) commitBlockEdit();
   fmtbar.hide();
   state.mode = mode;
-  app.classList.toggle('editing', mode === 'edit');
   showMode();
   if (mode === 'edit') {
     beginSession();
@@ -32,12 +33,15 @@ export function setMode(mode) {
   }
 }
 
-function showMode() {
+/** Shows whether the document is being read or edited. */
+export function showMode() {
   const editing = state.mode === 'edit';
+  app.classList.toggle('editing', editing);
   const btn = $('#btn-mode');
+  btn.disabled = !isOpen();
   btn.innerHTML = icon(editing ? 'read' : 'edit');
   btn.title = t(editing ? 'bar.read' : 'bar.edit');
-  $('#st-mode').textContent = t(editing ? 'status.editing' : 'status.reading');
+  $('#st-mode').textContent = isOpen() ? t(editing ? 'status.editing' : 'status.reading') : '';
 }
 
 export function widthLabel() {
@@ -121,8 +125,10 @@ function applyLanguage() {
   applyTheme();
   rebuildSettings();
   if (state.root) renderTree();
-  if (state.path) renderDoc();
+  if (isOpen()) renderDoc();
   else showWelcome();
+  paintTabs();
+  showSaveState();
 }
 
 /** The texts of the fixed page shell. */

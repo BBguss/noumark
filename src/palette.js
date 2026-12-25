@@ -1,24 +1,31 @@
 // The command palette: files, headings and commands.
 
 import { invoke } from '@tauri-apps/api/core';
+import { loadRecents } from './core/recents.js';
 import { openFile, reloadFromDisk } from './document.js';
-import { $, escapeHtml, toast } from './dom.js';
-import { pickFile } from './files.js';
+import { $, escapeHtml } from './dom.js';
+import { copyPath, pickFile, reveal, saveAs } from './files.js';
 import { openFind } from './find.js';
 import { icon } from './icons.js';
 import { setMode, setZoom, setWidth, cycleWidth, stepWidth, cycleTheme, setPref, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { scrollToId } from './navigation.js';
 import { MD_RE, basename } from './paths.js';
-import { store, prefs } from './prefs.js';
+import { prefs } from './prefs.js';
 import { openSettings } from './settings.js';
 import { state } from './state.js';
 import { t, LANGS } from './strings.js';
+import { closeTab, newFile, newTab, reopenTab } from './tabs.js';
 import { LIGHT, DARK, ACCENTS, FONTS, WIDTHS } from './theme.js';
 import { refreshTree } from './tree.js';
 
 // Built on every use, so titles follow the language.
 const commands = () => [
+  { title: t('file.new'), key: 'Ctrl N', icon: 'fileNew', run: newFile },
   { title: t('cmd.open'), key: 'Ctrl O', icon: 'open', run: pickFile },
+  { title: t('file.saveAs'), key: 'Ctrl Shift S', icon: 'saveAs', run: saveAs },
+  { title: t('tab.new'), icon: 'plus', run: newTab },
+  { title: t('tab.close'), key: 'Ctrl W', icon: 'x', run: () => closeTab() },
+  { title: t('tab.reopen'), key: 'Ctrl Shift T', icon: 'back', run: reopenTab },
   { title: t('cmd.edit'), key: 'Ctrl E', icon: 'edit', run: () => setMode(state.mode === 'edit' ? 'read' : 'edit') },
   { title: t('cmd.sidebar'), key: 'Ctrl B', icon: 'sidebar', run: toggleSidebar },
   { title: t('cmd.outline'), key: 'Ctrl \\', icon: 'outline', run: toggleOutline },
@@ -39,8 +46,8 @@ const commands = () => [
   { title: t('cmd.zoomOut'), key: 'Ctrl -', icon: 'zoomOut', run: () => setZoom(prefs.zoom - 10) },
   { title: t('cmd.zoomReset'), key: 'Ctrl 0', icon: 'search', run: () => setZoom(100) },
   { title: t('cmd.reload'), key: 'F5', icon: 'reload', run: () => (reloadFromDisk({ force: true }), refreshTree({ force: true })) },
-  { title: t('cmd.reveal'), icon: 'folder', run: () => state.path && invoke('reveal', { path: state.path }) },
-  { title: t('cmd.copyPath'), icon: 'copy', run: () => state.path && navigator.clipboard.writeText(state.path).then(() => toast(t('cmd.pathCopied'))) },
+  { title: t('cmd.reveal'), icon: 'folder', run: () => state.path && reveal(state.path) },
+  { title: t('cmd.copyPath'), icon: 'copy', run: () => state.path && copyPath(state.path) },
   { title: t('cmd.default'), icon: 'star', run: () => invoke('open_external', { target: 'ms-settings:defaultapps' }) },
 ];
 
@@ -84,7 +91,7 @@ function paletteItems(raw) {
       run: () => scrollToId(h.id),
     }));
   }
-  const recent = store.get('recent', []);
+  const recent = loadRecents().map((r) => r.path);
   const files = state.files.length ? state.files : recent.map((p) => ({ path: p, rel: p }));
   const ordered = q ? files : [...files].sort((a, b) => {
     const ra = recent.indexOf(a.path);

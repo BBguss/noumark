@@ -3,10 +3,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { openFile, scheduleSave, flushSave, settle, reloadFromDisk } from './document.js';
+import { openFile, saveNow, scheduleSave, reloadFromDisk } from './document.js';
 import { win, $, app, docEl, scroller, sourceEl, toast } from './dom.js';
-import { startBlockEdit, commitBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
-import { pickFile } from './files.js';
+import { startBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
+import { openFiles, pickFile, saveAs } from './files.js';
 import { openFind, closeFind, runFind, stepFind } from './find.js';
 import { hydrateIcons } from './icons.js';
 import { setMode, applyShellStrings, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
@@ -17,8 +17,10 @@ import { MD_RE } from './paths.js';
 import { prefs } from './prefs.js';
 import { renderDoc, fitWide } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
-import { state } from './state.js';
+import { isOpen, state } from './state.js';
 import { t } from './strings.js';
+import { fitTabs } from './tabbar.js';
+import { closeTab, newFile, reopenTab, settleAll, start, stepTab } from './tabs.js';
 import { refreshTree, renderTree } from './tree.js';
 import { showWelcome } from './welcome.js';
 import './style.css';
@@ -29,9 +31,9 @@ docEl.addEventListener('click', (e) => {
   // Only on the start screen: a document can contain the same attributes.
   if (app.classList.contains('welcome')) {
     const act = e.target.closest('[data-act]');
-    if (act) return act.dataset.act === 'open' ? pickFile() : invoke('open_external', { target: 'ms-settings:defaultapps' });
+    if (act) return { open: pickFile, new: newFile, default: () => invoke('open_external', { target: 'ms-settings:defaultapps' }) }[act.dataset.act]();
     const recent = e.target.closest('.recent-item');
-    if (recent) return openFile(recent.dataset.path);
+    if (recent) return openFile(recent.dataset.path, { newTab: e.ctrlKey });
     return;
   }
 
@@ -62,12 +64,12 @@ function followLink(e) {
   const a = e.target.closest('a, area');
   if (!a) return;
   e.preventDefault();
-  handleLink(a.getAttribute('href') ?? a.getAttribute('xlink:href'));
+  handleLink(a.getAttribute('href') ?? a.getAttribute('xlink:href'), { newTab: e.ctrlKey || e.button === 1 });
 }
 docEl.addEventListener('auxclick', (e) => e.button === 1 && followLink(e));
 
 docEl.addEventListener('dblclick', (e) => {
-  if (state.mode !== 'read' || !state.path) return;
+  if (state.mode !== 'read' || !isOpen()) return;
   if (e.target.closest('a, input, button, .block-editor')) return;
   // Double-clicking a word selects it and shows the formatting toolbar; blocks
   // without editable text (code, diagrams, math, images) open their Markdown.
@@ -91,7 +93,7 @@ sourceEl.addEventListener('input', () => {
 
 sourceEl.addEventListener('keydown', (e) => {
   if (sourceEl.readOnly) return;
-  if (e.key === 'Tab') {
+  if (e.key === 'Tab' && !e.ctrlKey) {
     e.preventDefault();
     insertAtCursor(sourceEl, '  ');
   } else if (e.ctrlKey && !e.shiftKey && (e.key === 'b' || e.key === 'i')) {
@@ -124,7 +126,11 @@ $('#tree').addEventListener('click', (e) => {
     return renderTree();
   }
   const f = e.target.closest('.t-file');
-  if (f && f.dataset.path !== state.path) openFile(f.dataset.path);
+  if (f && f.dataset.path !== state.path) openFile(f.dataset.path, { newTab: e.ctrlKey });
+});
+$('#tree').addEventListener('auxclick', (e) => {
+  const f = e.button === 1 && e.target.closest('.t-file');
+  if (f) openFile(f.dataset.path, { newTab: true });
 });
 
 $('#side-filter').addEventListener('input', renderTree);
@@ -136,7 +142,7 @@ $('#btn-theme').addEventListener('click', cycleTheme);
 $('#btn-settings').addEventListener('click', toggleSettings);
 $('#st-width').addEventListener('click', cycleWidth);
 $('#btn-palette').addEventListener('click', () => openPalette());
-$('#btn-mode').addEventListener('click', () => (state.path ? setMode(state.mode === 'edit' ? 'read' : 'edit') : pickFile()));
+$('#btn-mode').addEventListener('click', () => setMode(state.mode === 'edit' ? 'read' : 'edit'));
 
 $('#win-min').addEventListener('click', () => win.minimize());
 $('#win-max').addEventListener('click', () => win.toggleMaximize());
@@ -149,7 +155,7 @@ function onCloseRequested(e) {
   e.preventDefault();
   if (closing) return;
   closing = true;
-  return settle()
+  return settleAll()
     .catch((error) => {
       // An unexpected error must not make the window impossible to close.
       console.error(error);
@@ -214,7 +220,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (fmtbar.handleKey(e)) return;
   const typing = e.target.closest?.('textarea, input, [contenteditable]');
-  if (ctrl && !typing && state.mode === 'read' && state.path) {
+  if (ctrl && !typing && state.mode === 'read' && isOpen()) {
     if (k === 'z' && !e.shiftKey) return e.preventDefault(), undo();
     if (k === 'y' || (k === 'z' && e.shiftKey)) return e.preventDefault(), redo();
   }
@@ -222,13 +228,17 @@ document.addEventListener('keydown', (e) => {
   if (ctrl && k === 'e') return e.preventDefault(), setMode(state.mode === 'edit' ? 'read' : 'edit');
   if (ctrl && k === 'b') return e.preventDefault(), toggleSidebar();
   if (ctrl && k === '\\') return e.preventDefault(), toggleOutline();
-  if (ctrl && k === 't') return e.preventDefault(), cycleTheme();
+  if (ctrl && k === 't') return e.preventDefault(), e.shiftKey ? reopenTab() : cycleTheme();
+  if (ctrl && k === 'n') return e.preventDefault(), newFile();
+  if (ctrl && k === 'w') return e.preventDefault(), closeTab();
+  if (ctrl && k === 'tab') return e.preventDefault(), stepTab(e.shiftKey ? -1 : 1);
+  if (ctrl && (k === 'pagedown' || k === 'pageup')) return e.preventDefault(), stepTab(k === 'pageup' ? -1 : 1);
   if (ctrl && k === ',') return e.preventDefault(), toggleSettings();
   if (ctrl && k === '[') return e.preventDefault(), stepWidth(-1);
   if (ctrl && k === ']') return e.preventDefault(), stepWidth(1);
   if (ctrl && k === 'f') return e.preventDefault(), openFind();
   if (ctrl && k === '.') return e.preventDefault(), toggleFocus();
-  if (ctrl && k === 's') return e.preventDefault(), commitBlockEdit(), flushSave();
+  if (ctrl && k === 's') return e.preventDefault(), e.shiftKey ? saveAs() : saveNow();
   if (ctrl && (k === '=' || k === '+')) return e.preventDefault(), setZoom(prefs.zoom + 10);
   if (ctrl && k === '-') return e.preventDefault(), setZoom(prefs.zoom - 10);
   if (ctrl && k === '0') return e.preventDefault(), setZoom(100);
@@ -277,9 +287,10 @@ async function init() {
   initResizer($('#rz-side'), 'sideW', 1, 180, 520);
   initResizer($('#rz-toc'), 'tocW', -1, 160, 440);
   new ResizeObserver(() => fitWide()).observe(scroller);
+  new ResizeObserver(() => fitTabs()).observe($('#tabs'));
   try {
     win.onCloseRequested(onCloseRequested);
-    await listen('open-file', (e) => openFile(e.payload));
+    await listen('open-file', (e) => openFile(e.payload, { newTab: true }));
     listen('file-changed', (e) => {
       if (e.payload !== state.path) return;
       clearTimeout(changeTimer);
@@ -289,18 +300,16 @@ async function init() {
       const { type } = e.payload;
       app.classList.toggle('dragging', type === 'enter' || type === 'over');
       if (type === 'drop') {
-        const p = e.payload.paths.find((x) => MD_RE.test(x) || /\.txt$/i.test(x));
-        if (p) openFile(p);
+        const files = e.payload.paths.filter((x) => MD_RE.test(x) || /\.txt$/i.test(x));
+        if (files.length) openFiles(files);
         else toast(t('open.dropOther'));
       }
     });
 
-    const pending = await invoke('take_pending');
-    if (pending.length) await openFile(pending[pending.length - 1]);
-    else showWelcome();
+    await start(await invoke('take_pending'));
   } catch (e) {
     console.error(e);
-    if (!state.path) showWelcome();
+    if (!isOpen()) showWelcome();
   }
 }
 

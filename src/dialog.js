@@ -8,22 +8,22 @@ let queue = Promise.resolve();
 
 /**
  * Asks the user to choose. Resolves to the id of the chosen button, or to null
- * for "decide later" (Esc).
- * @param {{title: string, text: string, buttons: [id: string, label: string][]}} question
+ * for "decide later" (Esc), or whatever `later` calls it.
+ * @param {{title: string, text: string, buttons: [id: string, label: string][], later?: string}} question
  */
 export function ask(question) {
   queue = queue.then(() => show(question));
   return queue;
 }
 
-function show({ title, text, buttons }) {
+function show({ title, text, buttons, later = t('ask.later') }) {
   const box = $('#ask');
   const card = box.querySelector('.ask-card');
   $('#ask-title').textContent = title;
   $('#ask-text').textContent = text;
   const actions = box.querySelector('.ask-actions');
   actions.replaceChildren(
-    ...[['', t('ask.later')], ...buttons].map(([id, label]) => {
+    ...[['', later], ...buttons].map(([id, label]) => {
       const b = document.createElement('button');
       b.className = id ? 'btn' : 'btn quiet';
       b.dataset.choice = id;

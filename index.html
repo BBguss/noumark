@@ -7,16 +7,19 @@
   </head>
   <body>
     <div id="app">
-      <header id="titlebar" data-tauri-drag-region="deep">
+      <header id="titlebar" class="one" data-tauri-drag-region="deep">
         <div class="tb-group">
-          <div class="brand"><span class="brand-mark"></span></div>
+          <button class="brand" id="btn-file" data-i18n-title="bar.file" data-i18n-label="bar.file" title="File menu" aria-haspopup="menu" aria-expanded="false"><span class="brand-mark"></span><span data-icon="down" data-size="11"></span></button>
           <button class="icon-btn" id="btn-sidebar" data-icon="sidebar" data-i18n-title="bar.files" title="Files (Ctrl+B)"></button>
           <button class="icon-btn" id="btn-back" data-icon="back" data-i18n-title="bar.back" title="Back (Alt+←)" disabled></button>
           <button class="icon-btn" id="btn-forward" data-icon="forward" data-i18n-title="bar.forward" title="Forward (Alt+→)" disabled></button>
         </div>
-        <div class="tb-title">
+        <div id="tabs">
           <span id="doc-title">Noumark</span>
-          <span id="save-state"></span>
+          <div class="tabs-scroll" role="tablist" data-i18n-label="tab.list" aria-label="Open files"></div>
+          <button class="icon-btn sm" id="btn-new-tab" data-icon="plus" data-size="16" data-i18n-title="tab.new" data-i18n-label="tab.new" title="New tab"></button>
+          <button class="icon-btn sm" id="btn-all-tabs" data-icon="down" data-size="15" data-i18n-title="tab.all" data-i18n-label="tab.all" title="All open tabs" aria-haspopup="menu" aria-expanded="false"></button>
+          <div class="drag-gap"></div>
         </div>
         <div class="tb-group">
           <button class="search-pill" id="btn-palette" data-i18n-title="bar.palette" title="Command palette (Ctrl+K)">
@@ -66,6 +69,7 @@
 
       <footer id="statusbar">
         <span id="st-path"></span>
+        <span id="save-state"></span>
         <span class="spacer"></span>
         <span id="st-words"></span>
         <span id="st-time"></span>
@@ -110,7 +114,7 @@
     </div>
 
     <div id="drop-overlay"><div data-i18n="open.drop">Drop to open</div></div>
-    <div id="toast"></div>
+    <div id="toast" role="status"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

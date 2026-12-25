@@ -10,10 +10,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Formatting toolbar in reading mode. Select text, including text inside table cells, to apply bold, italic, strikethrough, inline code, links, images, headings, quotes and bullet lists, or to insert and delete table rows and columns. The Markdown source is rewritten in place.
 - Undo and redo (`Ctrl+Z` / `Ctrl+Y`) for every edit made from reading mode.
 - The interface is available in Bahasa Indonesia as well as English (**Settings → Language**).
+- Tabs. The first file keeps the plain title; tabs appear from the second one on. A click opens a file in the current tab, `Ctrl+click` or the middle button in a new one. `Ctrl+Tab`, `Ctrl+W` and `Ctrl+Shift+T` switch, close and reopen, and the tabs of the last time come back.
+- New files (`Ctrl+N`) and **Save as** (`Ctrl+Shift+S`). Text that has no file yet is kept as a draft and is back the next time, also after a crash.
+- A File menu on the logo in the title bar.
 
 ### Changed
 
 - Double-clicking a word now selects it and shows the toolbar. A block's Markdown opens from the toolbar's **Edit Markdown** button, or by double-clicking a code block, diagram or formula.
+- "Editing" and "Saved" moved from the title bar to the status bar.
+- Files opened from Explorer or dropped on the window open in a tab of their own; several files can be dropped or picked at once.
+- Small text has more contrast in all light themes.
 
 ### Security
 
@@ -24,7 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - A change made by another program while you edit is no longer overwritten. Changes in different places are merged; if both changed the same lines, Noumark asks whether to keep yours, use the version on disk, or save yours as a copy.
-- When a save fails, the title bar keeps saying so and Noumark tries again, instead of reporting "Saved". Another file only opens once your text is safe or you chose to discard it.
+- When a save fails, the status bar keeps saying so and Noumark tries again, instead of reporting "Saved". Another file only opens once your text is safe or you chose to discard it.
 - Saving keeps the file's encoding (UTF-8 with or without BOM, UTF-16, Windows-1252), every line ending, and its attributes. A crash during a save no longer leaves half a file. Files that aren't text, or are damaged, open read-only.
 - Closing the window with `Alt+F4` or from the taskbar saves your last changes first, like the close button. If they can't be saved, the window stays open and asks.
 - Headings with names such as "Settings", "TOC" or "Toast" no longer break the panels of the app.

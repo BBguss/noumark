@@ -1,13 +1,13 @@
 // Find in document.
 
 import { $, docEl, scroller } from './dom.js';
-import { state } from './state.js';
+import { isOpen } from './state.js';
 import { t } from './strings.js';
 
 const find = { ranges: [], idx: 0 };
 
 export function openFind() {
-  if (!state.path) return;
+  if (!isOpen()) return;
   const bar = $('#findbar');
   bar.hidden = false;
   const input = $('#find-input');
