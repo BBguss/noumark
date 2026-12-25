@@ -377,7 +377,8 @@ async function restore(pending, ready) {
   const wanted = files.at(-1);
 
   // One plain file from last time is of no use next to the one that was opened.
-  const tabs = wanted && session.docs.length === 1 && !session.docs[0].draft ? [] : [...session.docs];
+  const spare = wanted && session.docs.length === 1 && !session.docs[0].draft ? session.docs : [];
+  const tabs = spare.length ? [] : [...session.docs];
   for (const path of files) if (!tabs.some((d) => D.samePath(d.path, path))) tabs.push(fileTab(path));
   // Text that a crash left behind goes into the tab of its file, or into one of
   // its own when that has other unsaved text. Without the stamp of last time,
@@ -391,15 +392,19 @@ async function restore(pending, ready) {
   }
   const last = tabs.find((d) => d.id === session.active);
 
-  const back = addQuietly(tabs);
-  for (const d of back) if (isStart(d)) docs = D.update(docs, d.id, { untitled: D.nextUntitled(docs) });
+  for (const d of addQuietly(tabs)) if (isStart(d)) docs = D.update(docs, d.id, { untitled: D.nextUntitled(docs) });
   restored = true;
   set(docs);
   if (lost.length) toast(t('draft.recovered', { n: lost.length }));
   ready();
 
-  if (wanted) return void (await arrive(tabOf(wanted).id));
+  if (wanted) {
+    if ((await arrive(tabOf(wanted).id)) !== 'failed') return;
+    addQuietly(spare.filter((d) => !D.samePath(d.path, wanted)));
+    set(docs);
+  }
   // A file that is gone closes its tab; then the next one gets its turn.
-  let next = back.find((d) => last && d.path === last.path && d.draft === last.draft) ?? back[0];
-  while (next && (await showTab(next.id)) === 'failed') next = docs.docs.find((d) => !isStart(d));
+  const first = () => docs.docs.find((d) => !isStart(d));
+  let next = docs.docs.find((d) => last && d.path === last.path && d.draft === last.draft) ?? first();
+  while (next && (await showTab(next.id)) === 'failed') next = first();
 }

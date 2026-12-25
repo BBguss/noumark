@@ -7,6 +7,7 @@ import { bootApp, tick, until } from './helpers/app.js';
 const A = 'C:\\notes\\a.md';
 const B = 'C:\\notes\\b.md';
 const C = 'C:\\notes\\c.md';
+const GONE = 'C:\\notes\\gone.md';
 const files = { [A]: '# A\n', [B]: '# B\n', [C]: '# C\n' };
 const AUTOSAVE = 700;
 
@@ -104,4 +105,17 @@ test('files that were open last time get no second tab', async () => {
   const app = await boot({ pending: [A, B], prefs: lastTime([tab(B), tab(A), tab(C)], 2) });
   expect(app.all()).toEqual([B, A, C]);
   expect(app.state).toMatchObject({ path: B, source: '# B\n' });
+});
+
+test('when the file is gone, the tabs of last time are shown', async () => {
+  for (const [name, session, all, path] of [
+    ['one tab', lastTime([tab(A)]), [A], A],
+    ['several tabs', lastTime([tab(A), tab(B)], 1), [A, B], B],
+    ['that file was one of them', lastTime([tab(GONE), tab(A)]), [A], A],
+  ]) {
+    const app = await boot({ pending: [GONE], prefs: session });
+    expect(app.all(), name).toEqual(all);
+    expect(app.state.path, name).toBe(path);
+    expect(app.$('#toast').textContent, name).toContain('Cannot open file');
+  }
 });
