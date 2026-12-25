@@ -14,6 +14,7 @@ use serde::Serialize;
 use crate::document::{self, Document, Outcome};
 use crate::error;
 use crate::fsutil::{decode_text, moved, path_key, relative};
+use crate::links::Finder;
 use crate::markdown::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
 use crate::paths::{is_markdown, normalize, percent_decode};
 use crate::walk::{self, Stop};
@@ -121,6 +122,7 @@ pub struct LinkIndex {
     limits: Limits,
     files: BTreeMap<PathBuf, Entry>,
     pages: Pages,
+    disk: Finder,
     stopped: Option<Stop>,
 }
 
@@ -190,6 +192,7 @@ impl LinkIndex {
             return stop;
         }
         self.stopped = stop;
+        self.disk = Finder::new(root);
         let started = Instant::now();
         let mut old = std::mem::take(&mut self.files);
         for path in files {
@@ -243,7 +246,19 @@ impl LinkIndex {
 
     /// Where a link in `from` leads, if it leads to a file.
     pub fn resolve(&self, from: &Path, link: &Link) -> Option<PathBuf> {
-        resolve(from, link, &self.root, &self.pages)
+        if link.kind == Kind::Wiki {
+            let (name, _) = split_wiki(&link.dest);
+            if name.is_empty() {
+                return Some(from.to_path_buf());
+            }
+            return self.pages.find(from, name).map(Path::to_path_buf);
+        }
+        match target_of(&link.dest, from) {
+            Target::File { path, rooted, .. } => {
+                locate(&self.disk, &path, rooted, &link.dest, Some(&self.root))
+            }
+            Target::Anchor(_) | Target::External => None,
+        }
     }
 
     /// Every link in the folder that leads to `target`, except its own.
@@ -566,20 +581,6 @@ pub fn split_wiki(dest: &str) -> (&str, &str) {
     dest.split_at(dest.find('#').unwrap_or(dest.len()))
 }
 
-pub fn resolve(from: &Path, link: &Link, root: &Path, pages: &Pages) -> Option<PathBuf> {
-    if link.kind == Kind::Wiki {
-        let (name, _) = split_wiki(&link.dest);
-        if name.is_empty() {
-            return Some(from.to_path_buf());
-        }
-        return pages.find(from, name).map(Path::to_path_buf);
-    }
-    match target_of(&link.dest, from) {
-        Target::File { path, rooted, .. } => locate(&path, rooted, &link.dest, Some(root)),
-        Target::Anchor(_) | Target::External => None,
-    }
-}
-
 // ───────── edits ─────────
 
 pub struct FileEdit {
@@ -664,7 +665,7 @@ fn finish_dest(link: &Link, path: &str, suffix: &str) -> String {
 }
 
 /// The new destination of a relative link in a document that moves.
-fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
+fn rebased(disk: &Finder, link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
     if link.kind == Kind::Wiki {
         return None;
     }
@@ -673,7 +674,7 @@ fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
     };
     let (written, suffix) = split_suffix(&link.dest);
     let absolute = Path::new(&percent_decode(written)).is_absolute();
-    if rooted || absolute || locate(&path, false, &link.dest, None).is_none() {
+    if rooted || absolute || locate(disk, &path, false, &link.dest, None).is_none() {
         // Links that were already broken keep their text.
         return None;
     }
@@ -685,8 +686,9 @@ fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
 /// points at the same files. `count` tells how many links changed.
 pub fn rebase(source: &str, old_doc: &Path, new_doc: &Path) -> (String, usize) {
     let count = Cell::new(0);
+    let disk = Finder::new(old_doc);
     let out = rewrite(source, |link| {
-        let dest = rebased(link, old_doc, new_doc)?;
+        let dest = rebased(&disk, link, old_doc, new_doc)?;
         count.set(count.get() + 1);
         Some(dest)
     });
@@ -868,6 +870,18 @@ mod tests {
         assert_eq!(current.change(d.path(), files), Ok(2));
         d.file("c.md", "");
         assert_eq!(folder.refreshed(asked).unwrap().index.files.len(), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_to_another_computer_is_not_looked_up() {
+        let d = TestDir::new();
+        let a = d.file("a.md", "[x](far/x.md)");
+        std::os::unix::fs::symlink("//evil/share", d.path().join("far")).unwrap();
+        let ix = index(&d);
+        let (link, _) = &ix.files[&a].links[0];
+        assert_eq!(ix.resolve(&a, link), None);
+        assert_eq!(ix.disk.real(&d.path().join("far/x.md")), None);
     }
 
     #[test]

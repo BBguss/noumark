@@ -7,6 +7,8 @@
 //! already contacts that server. Symbolic links are read one at a time for the
 //! same reason: the system would follow them all at once.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -108,14 +110,14 @@ fn link_target(target: &str) -> Option<String> {
 
 /// Finds out where `path` really is, by following each symbolic link and
 /// junction on the way. `may` sees every step before the disk does; when it
-/// says no, nothing there is touched and the answer is `None`.
-fn follow(path: &Path, may: &mut dyn FnMut(&str) -> bool) -> Option<PathBuf> {
+/// says no, nothing there is touched and the answer is `None`. `path` starts
+/// from the folder `real`, for which this is done.
+fn follow(mut real: PathBuf, path: &Path, may: &mut dyn FnMut(&str) -> bool) -> Option<PathBuf> {
     // The parts that are still to go, the next one at the end.
     fn parts(p: &Path) -> impl Iterator<Item = OsString> + '_ {
         p.components().rev().map(|c| c.as_os_str().to_os_string())
     }
     let mut rest: Vec<OsString> = parts(path).collect();
-    let mut real = PathBuf::new();
     let mut links = 0;
     while let Some(part) = rest.pop() {
         if part == ".." {
@@ -149,18 +151,59 @@ fn follow(path: &Path, may: &mut dyn FnMut(&str) -> bool) -> Option<PathBuf> {
 
 /// The place `path` leads to, or `None` when that may not be accessed.
 pub fn reachable(path: &Path, shares: &[String]) -> Option<PathBuf> {
-    follow(path, &mut |p| allowed(p, shares))
+    follow(PathBuf::new(), path, &mut |p| allowed(p, shares))
 }
 
 /// The network shares a document was opened from: by its path, or because a
 /// symbolic link leads there.
 pub fn shares_of(path: &Path) -> Vec<String> {
     let mut shares = Vec::new();
-    follow(path, &mut |p| {
+    follow(PathBuf::new(), path, &mut |p| {
         shares.extend(network_share(p).filter(|s| !shares.contains(s)));
         true
     });
     shares
+}
+
+/// Looks for the files that links lead to, under the same rule. It remembers
+/// where folders lead, so use a new one for each piece of work.
+#[derive(Default)]
+pub struct Finder {
+    shares: Vec<String>,
+    folders: RefCell<HashMap<PathBuf, Option<PathBuf>>>,
+}
+
+impl Finder {
+    /// `opened` is the folder or document the user works with.
+    pub fn new(opened: &Path) -> Self {
+        Self {
+            shares: shares_of(opened),
+            ..Default::default()
+        }
+    }
+
+    /// Where `path` leads, whether that exists or not. `None`: elsewhere.
+    pub fn real(&self, path: &Path) -> Option<PathBuf> {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return reachable(path, &self.shares);
+        };
+        let known = self.folders.borrow().get(dir).cloned();
+        let real = known.unwrap_or_else(|| {
+            let real = reachable(dir, &self.shares);
+            let mut folders = self.folders.borrow_mut();
+            folders.insert(dir.to_path_buf(), real.clone());
+            real
+        })?;
+        follow(real, name.as_ref(), &mut |p| allowed(p, &self.shares))
+    }
+
+    pub fn exists(&self, path: &Path) -> bool {
+        self.real(path).is_some_and(|p| p.exists())
+    }
+
+    pub fn is_file(&self, path: &Path) -> bool {
+        self.real(path).is_some_and(|p| p.is_file())
+    }
 }
 
 /// Resolves `rel` as written in a document in `dir`, purely as text. A leading
@@ -487,6 +530,18 @@ mod tests {
             assert_eq!(kind(name), Kind::Network, "{name}");
             assert!(!can_open(&path(name), &[]), "{name}");
         }
+        let near = Finder::new(t.path());
+        for name in ["img/x.png", "near/x.png", "x.png", "near"] {
+            assert!(near.exists(&t.path().join(name)), "{name}");
+        }
+        assert!(!near.is_file(&t.path().join("near")));
+        assert!(!near.exists(&t.path().join("gone.png")));
+        assert!(near.real(&t.path().join("gone.png")).is_some());
+        for name in ["far.png", "far/x.png", "far"] {
+            assert_eq!(near.real(&t.path().join(name)), None, "{name}");
+        }
+        let far = Finder::new(&t.path().join("farther"));
+        assert!(far.real(&t.path().join("far/x.png")).is_some());
         // It may when a document on that share was opened, also through a link.
         let opened = shares_of(&t.path().join("farther/a.md"));
         assert_eq!(opened, [r"\\evil\share"]);

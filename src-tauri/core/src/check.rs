@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use crate::fsutil::decode_text;
 use crate::index::{split_wiki, Pages};
+use crate::links::Finder;
 use crate::markdown::{self, fold_anchor, locate, target_of, Kind, Link, Target};
 use crate::paths::is_markdown;
 use crate::walk::{self, Stop};
@@ -69,6 +70,7 @@ pub struct Checker<'a> {
     root: &'a Path,
     pages: &'a Pages,
     anchors: HashMap<PathBuf, HashSet<String>>,
+    disk: Finder,
 }
 
 impl<'a> Checker<'a> {
@@ -77,6 +79,7 @@ impl<'a> Checker<'a> {
             root,
             pages,
             anchors: HashMap::new(),
+            disk: Finder::new(root),
         }
     }
 
@@ -142,8 +145,9 @@ impl<'a> Checker<'a> {
                     path: p,
                     anchor,
                     rooted,
-                } => match locate(&p, rooted, &link.dest, Some(self.root)) {
+                } => match locate(&self.disk, &p, rooted, &link.dest, Some(self.root)) {
                     Some(p) => (Some(p), anchor.unwrap_or_default()),
+                    None if self.disk.real(&p).is_none() => return Verdict::Unchecked,
                     None => return Verdict::Broken(missing),
                 },
             }
@@ -274,6 +278,19 @@ mod tests {
             (report(false).problems.len(), report(false).external),
             (1, 1)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_is_on_another_computer_is_not_checked() {
+        let d = TestDir::new();
+        std::os::unix::fs::symlink("//evil/share", d.path().join("far")).unwrap();
+        let pages = Pages::default();
+        let r = Checker::new(d.path(), &pages).check(
+            &d.path().join("a.md"),
+            "[a](far/a.md) ![b](far/b.png) [c](no.md)",
+        );
+        assert_eq!((r.problems.len(), r.external), (1, 2));
     }
 
     #[test]
