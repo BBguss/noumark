@@ -1,6 +1,6 @@
 //! Small file-system helpers shared by the other modules.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -48,37 +48,63 @@ pub fn moved(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Writes through a temporary file in the same folder, so a crash leaves
-/// either the old or the new content, never half of it.
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no folder"))?;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let n = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = dir.join(format!(".{name}.{}-{n}.tmp", std::process::id()));
-    let result = (|| {
-        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        drop(f);
-        fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
+/// The name of the file, cut to a length that leaves room for additions.
+pub fn short_name(path: &Path) -> String {
+    let part = |s: Option<&std::ffi::OsStr>, n: usize| -> String {
+        s.unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .take(n)
+            .collect()
+    };
+    let name = part(path.file_name(), usize::MAX);
+    if name.len() <= 160 {
+        return name;
     }
-    result
+    let stem = part(path.file_stem(), 30);
+    format!("{stem}.{}", part(path.extension(), 10))
 }
 
-/// Creates a file that must not exist yet. Never overwrites.
+/// A free name next to `path` for a file that will take its place.
+pub fn temp_path(path: &Path) -> PathBuf {
+    let name = short_name(path);
+    loop {
+        let n = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let temp = path.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()));
+        // One that an earlier run left may be the only copy of a text.
+        if !temp.exists() {
+            return temp;
+        }
+    }
+}
+
+/// Writes through a temporary file in the same folder, so a crash or a full
+/// disk leaves either the old or the new content, never half of it.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temp = temp_path(path);
+    create_new(&temp, bytes)?;
+    let done = fs::rename(&temp, path);
+    if done.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    done
+}
+
+/// Creates a file that must not exist yet. Never overwrites, and leaves no
+/// file when it can't be written completely.
 pub fn create_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
-    let result = f.write_all(bytes).and_then(|_| f.sync_all());
-    if result.is_err() {
-        drop(f);
+    let file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    fill(file, path, bytes)
+}
+
+/// Writes the content of the new file `path`, or removes it.
+pub fn fill(mut file: File, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let done = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if done.is_err() {
         let _ = fs::remove_file(path);
     }
-    result
+    done
 }
 
 const RESERVED: [&str; 22] = [

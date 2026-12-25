@@ -163,12 +163,15 @@ async fn read_document(app: AppHandle, path: String) -> Result<Document, String>
 /// Saves a document, unless the file is no longer the version `base`.
 #[tauri::command]
 async fn save_document(
+    app: AppHandle,
     path: String,
     text: String,
     encoding: Encoding,
     base: Option<String>,
 ) -> Result<Outcome, String> {
-    document::save(Path::new(&path), &text, encoding, base.as_deref()).map_err(|e| from_io(&e))
+    let copies = app.state::<commands::Features>().copies();
+    document::save(Path::new(&path), &text, encoding, base.as_deref(), &copies)
+        .map_err(|e| from_io(&e))
 }
 
 /// Saves the text next to the document under a new name, and returns its path.

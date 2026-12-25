@@ -59,6 +59,11 @@ impl Drafts {
         }
     }
 
+    /// Where texts are kept while their files are written, see `document::save`.
+    pub fn copies(&self) -> PathBuf {
+        self.dir.join("copies")
+    }
+
     fn file(&self, id: &str) -> Result<PathBuf, String> {
         let valid = (1..=64).contains(&id.len())
             && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
@@ -72,7 +77,7 @@ impl Drafts {
         let file = self.file(&draft.id)?;
         fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let json = serde_json::to_vec(draft).map_err(|e| e.to_string())?;
-        write_atomic(&file, &json).map_err(|e| e.to_string())
+        write_atomic(&file, &json).map_err(|e| error::from_io(&e))
     }
 
     pub fn load(&self, id: &str) -> Result<Draft, String> {

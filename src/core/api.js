@@ -9,6 +9,9 @@ import { renameRecent } from './recents.js';
 
 export function errorText(error) {
   const code = String(error?.message ?? error);
+  // A failed save that left the complete text in another file.
+  const [, path, cause] = /^kept:(.*)\n([^]*)$/.exec(code) ?? [];
+  if (path) return t('error.kept', { error: errorText(cause), path });
   return `error.${code}` in STRINGS.en ? t(`error.${code}`) : code;
 }
 

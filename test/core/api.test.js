@@ -30,6 +30,9 @@ test('every error code of the core has a text in both languages', () => {
   prefs.lang = 'en';
   // Messages from Windows pass through.
   expect(errorText('The device is not ready. (os error 21)')).toBe('The device is not ready. (os error 21)');
+  // After a failed save the core names the file that has the text.
+  expect(errorText('kept:C:\\n\\.a.md.1-2.tmp\ndiskFull')).toBe('The disk is full. The complete text is in C:\\n\\.a.md.1-2.tmp');
+  expect(errorText('kept:C:\\$&\\b\nIn use (os error 32)')).toBe('In use (os error 32). The complete text is in C:\\$&\\b');
 });
 
 test('commands get their arguments by name', async () => {
