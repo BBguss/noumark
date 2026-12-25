@@ -31,6 +31,9 @@ export const DEFAULTS = {
   width: 880,
   wideBlocks: true,
   spellcheck: true,
+  historyVersions: 50, // kept per document; 0 stores no new ones
+  historyDays: 30,
+  imageFolder: 'assets', // for pasted pictures, relative to the document; '' is its own folder
   sidebar: true,
   outline: true,
   sideW: 264,

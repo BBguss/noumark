@@ -1,5 +1,6 @@
 // Dates and times in lists, in the language of the interface.
 
+import { groupLabel } from './core/recents.js';
 import { prefs } from './prefs.js';
 import { t } from './strings.js';
 
@@ -19,7 +20,7 @@ export const dayOf = (at) => (at >= startOfDay() ? 'today' : at >= startOfDay(1)
 
 export function dayName(at) {
   const day = dayOf(at);
-  if (day !== 'earlier') return t(`time.${day}`);
+  if (day !== 'earlier') return groupLabel(day);
   const thisYear = new Date(at).getFullYear() === new Date().getFullYear();
   return format(at, { day: 'numeric', month: 'long', ...(!thisYear && { year: 'numeric' }) });
 }

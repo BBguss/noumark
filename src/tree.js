@@ -44,8 +44,8 @@ async function scanTree() {
 /** Folders without a file are only known here, so look whether they are still there. */
 async function dropGoneDirs() {
   const dirs = [...state.newDirs];
-  const gone = dirs.length && (await files.missing(dirs).catch(() => null));
-  if (gone) dirs.forEach((dir, i) => gone[i] && state.newDirs.delete(dir));
+  const there = dirs.length && (await files.exist(dirs).catch(() => null));
+  if (there) dirs.forEach((dir, i) => there[i] === false && state.newDirs.delete(dir));
 }
 
 /**
@@ -82,6 +82,10 @@ function treeHtml(node, depth) {
   const adding = naming?.dir && samePath(naming.dir, node.abs);
   let html = adding && naming.folder ? nameRow('chevron', 't-dir', depth) : '';
   for (const [name, d] of dirs) {
+    if (naming?.path && samePath(naming.path, d.abs)) {
+      html += nameRow('chevron', 't-dir', depth);
+      continue;
+    }
     const open = state.openDirs.has(d.abs);
     html += `<div class="t-dir${open ? ' open' : ''}" role="treeitem" aria-level="${depth + 1}" aria-expanded="${open}" tabindex="-1" data-dir="${escapeHtml(d.abs)}" style="--depth:${depth}">${icon('chevron', 14)}<span>${escapeHtml(name)}</span></div>`;
     if (open) html += treeHtml(d, depth + 1);
@@ -188,7 +192,7 @@ export function focusRow(path) {
 /**
  * Shows a field for a name in the tree.
  * @param {object} what
- * @param {string} [what.path]  the file that gets the name, or
+ * @param {string} [what.path]  the file or folder that gets the name, or
  * @param {string} [what.dir]  the folder in which something new gets it
  * @param {boolean} [what.folder]  whether that is a folder
  * @param {string} what.value

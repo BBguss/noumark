@@ -8,14 +8,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::time::Duration;
 
 use noumark_core::check::{self, Checker, FileReport, Report};
 use noumark_core::drafts::{Draft, DraftInfo, Drafts};
 use noumark_core::files::{self, Renamed};
-use noumark_core::history::{self, History, Policy, Version};
+use noumark_core::history::{self, History, Keep, Policy, Version};
 use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
 use noumark_core::jobs::Jobs;
 use noumark_core::paths::percent_decode;
+use noumark_core::probe::Probe;
 use noumark_core::search::{self, FileMatches, Query};
 use noumark_core::{assets, error, fsutil};
 use serde::Serialize;
@@ -30,6 +32,7 @@ pub struct Features {
     history: History,
     drafts: Drafts,
     clean_history: Once,
+    probe: Probe,
 }
 
 impl Features {
@@ -45,6 +48,7 @@ impl Features {
             history: History::new(&dir, Policy::default()),
             drafts: Drafts::new(&dir),
             clean_history: Once::new(),
+            probe: Probe::default(),
         }
     }
 
@@ -93,7 +97,8 @@ pub async fn draft_discard(app: AppHandle, id: String) -> Res<()> {
 
 // ───────── version history ─────────
 
-/// `before` is what the file held before this save.
+/// `before` is what the file held before this save, and `keep` the settings for
+/// how much to store.
 #[tauri::command]
 pub async fn history_save(
     app: AppHandle,
@@ -101,9 +106,11 @@ pub async fn history_save(
     content: String,
     before: Option<String>,
     manual: bool,
+    keep: Keep,
 ) -> Res<bool> {
     run(app, move |f| {
         let now = fsutil::now_ms();
+        f.history.set_keep(keep);
         f.clean_history.call_once(|| f.history.clean(now));
         let kind = if manual {
             history::Kind::Manual
@@ -129,11 +136,13 @@ pub async fn history_read(app: AppHandle, path: String, id: String) -> Res<Strin
 /// Deletes all stored versions of a document.
 #[tauri::command]
 pub async fn history_forget(app: AppHandle, path: String) -> Res<()> {
-    run(app, move |f| {
-        f.history.forget(Path::new(&path));
-        Ok(())
-    })
-    .await
+    run(app, move |f| f.history.forget(Path::new(&path))).await
+}
+
+/// Deletes the stored versions of all documents.
+#[tauri::command]
+pub async fn history_clear(app: AppHandle) -> Res<()> {
+    run(app, |f| f.history.clear()).await
 }
 
 // ───────── folder-wide work ─────────
@@ -254,14 +263,13 @@ pub async fn create_folder(app: AppHandle, dir: String, name: String) -> Res<Str
     .await
 }
 
-/// For the list of recent files: which of them no longer exist.
+/// Whether each file is still there. Null: no answer in time, or a network
+/// share that no document was opened from.
 #[tauri::command]
-pub async fn missing_files(app: AppHandle, paths: Vec<String>) -> Res<Vec<bool>> {
-    run(app, move |_| {
-        Ok(paths
-            .iter()
-            .map(|p| files::is_missing(Path::new(p)))
-            .collect())
+pub async fn paths_exist(app: AppHandle, paths: Vec<String>) -> Res<Vec<Option<bool>>> {
+    let shares = crate::shares(&app);
+    run(app, move |f| {
+        Ok(f.probe.check(&paths, &shares, Duration::from_millis(1500)))
     })
     .await
 }
@@ -272,8 +280,8 @@ pub struct RenamePreview {
     links: Vec<FileCount>,
 }
 
-/// What a rename would do: the new path and the files that link to the old
-/// one, so the user can be asked whether to update them.
+/// What renaming a file or folder would do: the new path and the files with
+/// links that would break, so the user can be asked whether to update them.
 #[tauri::command]
 pub async fn rename_preview(
     app: AppHandle,
@@ -283,9 +291,10 @@ pub async fn rename_preview(
 ) -> Res<RenamePreview> {
     run(app, move |f| {
         let path = Path::new(&path);
+        let target = files::rename_target(path, &name, Path::new(&root))?;
         Ok(RenamePreview {
-            path: text(files::rename_target(path, &name)?),
-            links: f.index(&root).linking_files(path),
+            links: f.index(&root).links_to_update(path, &target),
+            path: text(target),
         })
     })
     .await
@@ -298,16 +307,24 @@ pub async fn rename_file(
     path: String,
     name: String,
     update_links: bool,
+    keep: Keep,
 ) -> Res<Renamed> {
-    run(app, move |f| {
-        files::rename_document(
-            &f.index(&root),
-            &f.history,
-            Path::new(&path),
-            &name,
-            update_links,
-            fsutil::now_ms(),
-        )
+    run(app.clone(), move |f| {
+        f.history.set_keep(keep);
+        let path = Path::new(&path);
+        let index = f.index(&root);
+        let watched = path
+            .is_dir()
+            .then(|| crate::stop_watching(&app, path))
+            .flatten();
+        let now = fsutil::now_ms();
+        let result = files::rename_document(&index, &f.history, path, &name, update_links, now);
+        if let Some(doc) = watched {
+            let new = result.as_ref().map_or(path, |r| Path::new(&r.path));
+            let doc = fsutil::moved(&doc, path, new).unwrap_or(doc);
+            let _ = crate::watch(&app, doc);
+        }
+        result
     })
     .await
 }
@@ -343,7 +360,7 @@ pub async fn rebase_links(
 
 /// Binary data travels as the raw request body, with percent-encoded text in
 /// headers, because a JSON array of numbers is several times larger.
-fn raw(request: &Request<'_>, headers: [&str; 2]) -> Res<(Vec<u8>, [String; 2])> {
+fn raw<const N: usize>(request: &Request<'_>, headers: [&str; N]) -> Res<(Vec<u8>, [String; N])> {
     let bytes = match request.body() {
         InvokeBody::Raw(b) => b.clone(),
         // Used when the custom protocol for commands is not available.
@@ -356,21 +373,27 @@ fn raw(request: &Request<'_>, headers: [&str; 2]) -> Res<(Vec<u8>, [String; 2])>
     Ok((bytes, headers.map(header)))
 }
 
-/// Body: the image. Headers: `x-document` (path) and `x-name` (file name).
+/// Body: the image. Headers: `x-document` (path), `x-folder` (where to put it,
+/// relative to the document) and `x-name` (file name).
 #[tauri::command]
 pub async fn save_image(app: AppHandle, request: Request<'_>) -> Res<assets::Saved> {
-    let (bytes, [document, name]) = raw(&request, ["x-document", "x-name"])?;
+    let (bytes, [document, folder, name]) = raw(&request, ["x-document", "x-folder", "x-name"])?;
     run(app, move |_| {
-        assets::save_image(Path::new(&document), &name, &bytes)
+        assets::save_image(Path::new(&document), &folder, &name, &bytes)
     })
     .await
 }
 
 /// Links an image file that was dropped or picked, copying it when needed.
 #[tauri::command]
-pub async fn add_image(app: AppHandle, document: String, source: String) -> Res<assets::Saved> {
+pub async fn add_image(
+    app: AppHandle,
+    document: String,
+    folder: String,
+    source: String,
+) -> Res<assets::Saved> {
     run(app, move |_| {
-        assets::add_image(Path::new(&document), Path::new(&source))
+        assets::add_image(Path::new(&document), &folder, Path::new(&source))
     })
     .await
 }
@@ -386,7 +409,7 @@ pub async fn image_data(app: AppHandle, path: String) -> Res<String> {
 /// Body: the image. Header: `x-path`.
 #[tauri::command]
 pub async fn save_png(app: AppHandle, request: Request<'_>) -> Res<()> {
-    let (bytes, [path, _]) = raw(&request, ["x-path", ""])?;
+    let (bytes, [path]) = raw(&request, ["x-path"])?;
     run(app, move |_| {
         let path = PathBuf::from(path);
         let is_png = path

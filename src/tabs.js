@@ -4,7 +4,6 @@
 import { drafts, errorText } from './core/api.js';
 import * as D from './core/documents.js';
 import { createDraftKeeper, newDraftId, recoverable } from './core/drafts.js';
-import { renameRecent } from './core/recents.js';
 import { fromDisk, isDirty, needsSaving, openFile, present, readFile, reloadFromDisk, setAside, settle } from './document.js';
 import { scroller, sourceEl, toast } from './dom.js';
 import { scrollToId } from './navigation.js';
@@ -88,15 +87,14 @@ export function track() {
   if (Object.keys(now).some((k) => now[k] !== tab[k])) set(D.update(docs, tab.id, now));
 }
 
-/** Follows a file that got another name, in every tab and its history. */
+/** Follows a file or folder that got another name, in every tab and its history. */
 export function moved(from, to) {
-  const follow = (step) => (D.samePath(step.path, from) ? { ...step, path: to } : step);
+  const follow = (step) => ({ ...step, path: D.movedPath(step.path, from, to) ?? step.path });
   for (const doc of [state, ...buffers.values()]) {
-    if (D.samePath(doc.path, from)) doc.path = to;
+    if (doc.path) doc.path = follow(doc).path;
     doc.back = doc.back.map(follow);
     doc.fwd = doc.fwd.map(follow);
   }
-  renameRecent(from, to);
   set(D.renamePath(docs, from, to));
 }
 

@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use crate::document::{self, Document, Outcome};
-use crate::fsutil::{decode_text, path_key, relative};
+use crate::fsutil::{decode_text, moved, path_key, relative};
 use crate::markdown::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
 use crate::paths::{is_markdown, normalize, percent_decode};
 use crate::walk::{self, Stop};
@@ -57,10 +57,6 @@ impl Pages {
             .find(|p| p.parent() == from.parent())
             .or(list.first())
             .map(PathBuf::as_path)
-    }
-
-    fn is_unique(&self, name: &str) -> bool {
-        self.by_name.get(name).map_or(true, |l| l.len() < 2)
     }
 }
 
@@ -194,16 +190,17 @@ impl LinkIndex {
         out
     }
 
-    /// The files that link to `target`, itself included, and how often.
-    pub fn linking_files(&self, target: &Path) -> Vec<FileCount> {
-        let key = path_key(target);
+    /// The files with links that have to change when `old` becomes `new`, and
+    /// how many of them. Both can be a file or a folder.
+    pub fn links_to_update(&self, old: &Path, new: &Path) -> Vec<FileCount> {
+        let rename = Rename::new(self, old, new);
         self.files
             .iter()
             .filter_map(|(path, entry)| {
                 let links = entry
                     .links
                     .iter()
-                    .filter(|(l, _)| self.resolve(path, l).is_some_and(|p| path_key(&p) == key))
+                    .filter(|(l, _)| rename.new_dest(path, l).is_some())
                     .count();
                 (links > 0).then(|| FileCount {
                     path: path.to_string_lossy().into_owned(),
@@ -214,45 +211,23 @@ impl LinkIndex {
             .collect()
     }
 
-    /// Computes new contents for every file that links to `old`, which is about
+    /// Computes new contents for every file with links to `old`, which is about
     /// to become `new`. Nothing is written, so call it before the rename and
     /// `apply` the result after it.
     pub fn plan_rename(&self, old: &Path, new: &Path) -> RenamePlan {
-        let (old, new) = (normalize(old), normalize(new));
-        let old_key = path_key(&old);
-        let mut paths: Vec<PathBuf> = self
-            .linking_files(&old)
-            .into_iter()
-            .map(|f| PathBuf::from(f.path))
-            .collect();
-        let moved = old.parent().map(path_key) != new.parent().map(path_key);
-        if moved && !paths.iter().any(|p| path_key(p) == old_key) {
-            paths.push(old.clone());
-        }
+        let rename = Rename::new(self, old, new);
         let mut plan = RenamePlan::default();
-        for path in paths {
-            let is_self = path_key(&path) == old_key;
+        for file in self.links_to_update(old, new) {
+            let path = PathBuf::from(file.path);
             let doc = document::read(&path).ok().filter(|d| d.read_only.is_none());
             let Some(doc) = doc else {
-                plan.unreadable.push(path);
+                plan.unreadable.push(rename.place(&path));
                 continue;
             };
-            let after_path = if is_self { &new } else { &path };
-            let after = rewrite(&doc.text, |link| {
-                let hit = self
-                    .resolve(&path, link)
-                    .is_some_and(|p| path_key(&p) == old_key);
-                if hit {
-                    self.retarget(link, after_path, &old, &new)
-                } else if is_self && moved {
-                    rebased(link, &old, &new)
-                } else {
-                    None
-                }
-            });
+            let after = rewrite(&doc.text, |link| rename.new_dest(&path, link));
             if after != doc.text {
                 plan.edits.push(FileEdit {
-                    path: after_path.clone(),
+                    path: rename.place(&path),
                     before: doc,
                     after,
                 });
@@ -260,32 +235,109 @@ impl LinkIndex {
         }
         plan
     }
+}
 
-    fn retarget(&self, link: &Link, from: &Path, old: &Path, new: &Path) -> Option<String> {
-        if link.kind == Kind::Wiki {
-            let (name, suffix) = split_wiki(&link.dest);
-            let has_ext = is_markdown(Path::new(name));
-            let unique = self.pages.is_unique(&page_name(new));
-            let page = if name.contains(['/', '\\']) || !unique {
-                walk::rel(&self.root, new)
-            } else {
-                new.file_name()?.to_string_lossy().into_owned()
-            };
-            let page = if has_ext { page } else { strip_md(&page) };
-            return Some(format!("{page}{suffix}"));
+/// What a rename or move of a file or folder means for each link.
+struct Rename<'a> {
+    index: &'a LinkIndex,
+    old: PathBuf,
+    new: PathBuf,
+    /// The pages as they are after the rename.
+    pages: Pages,
+}
+
+impl<'a> Rename<'a> {
+    fn new(index: &'a LinkIndex, old: &Path, new: &Path) -> Self {
+        let (old, new) = (normalize(old), normalize(new));
+        let place = |p: &PathBuf| moved(p, &old, &new).unwrap_or_else(|| p.clone());
+        let files: Vec<PathBuf> = index.files.keys().map(place).collect();
+        let pages = Pages::new(&index.root, &files);
+        Self {
+            index,
+            old,
+            new,
+            pages,
+        }
+    }
+
+    /// Where a file is after the rename.
+    fn place(&self, path: &Path) -> PathBuf {
+        moved(path, &self.old, &self.new).unwrap_or_else(|| path.to_path_buf())
+    }
+
+    /// Whether two paths are the same file. When only upper and lower case
+    /// changes, links should follow that too: other systems tell them apart.
+    fn same(&self, a: &Path, b: &Path) -> bool {
+        if path_key(&self.old) == path_key(&self.new) {
+            a == b
+        } else {
+            path_key(a) == path_key(b)
+        }
+    }
+
+    /// The new destination for a link in `doc`, a path from before the rename.
+    /// `None` when the link still leads to its file, or was broken already.
+    fn new_dest(&self, doc: &Path, link: &Link) -> Option<String> {
+        let target = self.index.resolve(doc, link)?;
+        let (from, to) = (self.place(doc), self.place(&target));
+        let dest = if link.kind == Kind::Wiki {
+            self.wiki_dest(link, &from, &target, &to)?
+        } else {
+            self.path_dest(link, &from, &target, &to)?
+        };
+        (dest != link.dest).then_some(dest)
+    }
+
+    fn wiki_dest(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<String> {
+        let (name, suffix) = split_wiki(&link.dest);
+        if to == target || name.is_empty() {
+            return None;
+        }
+        let finds = |name: &str| {
+            self.pages
+                .find(from, name)
+                .is_some_and(|p| self.same(p, to))
+        };
+        let renamed = path_key(target) == path_key(&self.old);
+        if !renamed && finds(name) {
+            return None;
+        }
+        let file_name = to.file_name()?.to_string_lossy().into_owned();
+        let page = if name.contains(['/', '\\']) || !finds(&file_name) {
+            walk::rel(&self.index.root, to)
+        } else {
+            file_name
+        };
+        let has_ext = is_markdown(Path::new(name));
+        let page = if has_ext { page } else { strip_md(&page) };
+        Some(format!("{page}{suffix}"))
+    }
+
+    fn path_dest(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<String> {
+        let Target::File { path, rooted, .. } = target_of(&link.dest, from) else {
+            return None;
+        };
+        let with_md = || PathBuf::from(format!("{}.md", path.to_string_lossy()));
+        let still_right = if rooted {
+            to == target
+        } else {
+            self.same(&path, to) || self.same(&with_md(), to)
+        };
+        if still_right {
+            return None;
         }
         let (written, suffix) = split_suffix(&link.dest);
-        let mut path = if matches!(
-            target_of(&link.dest, from),
-            Target::File { rooted: true, .. }
-        ) {
-            format!("/{}", walk::rel(&self.root, new))
+        let mut path = if rooted {
+            format!("/{}", walk::rel(&self.index.root, to))
         } else {
-            dest_from(written, from, new)
+            dest_from(written, from, to)
         };
-        let short = is_markdown(old) && !is_markdown(Path::new(&percent_decode(written)));
+        let short = is_markdown(target) && !is_markdown(Path::new(&percent_decode(written)));
         if short && is_markdown(Path::new(&path)) {
             path = strip_md(&path);
+        }
+        if written.ends_with('/') {
+            path.push('/');
         }
         Some(finish_dest(link, &path, suffix))
     }
@@ -516,7 +568,7 @@ mod tests {
         let ix = index(&d);
         let new = d.path().join("docs/new (1).md");
         assert_eq!(
-            ix.linking_files(&old)
+            ix.links_to_update(&old, &new)
                 .iter()
                 .map(|f| f.links)
                 .sum::<usize>(),
@@ -554,6 +606,67 @@ mod tests {
             d.read("sub/a.md"),
             "![i](../docs/img/i.png) [b](../docs/b.md) [gone](gone.md) [w](https://x.y)"
         );
+    }
+
+    #[test]
+    fn renaming_a_folder_updates_only_links_that_would_break() {
+        let d = TestDir::new();
+        d.file("docs/img/i.png", "x");
+        let inner = "![i](img/i.png) [b](sub/b.md) [up](../a.md) [round](../docs/sub/b.md)";
+        d.file("docs/a.md", inner);
+        d.file(
+            "docs/sub/b.md",
+            "[root](/docs/a.md) [a](../a.md) [[docs/a]]",
+        );
+        d.file(
+            "a.md",
+            "[a](./docs/a#x) ![i](<docs/img/i.png>) [dir](docs/) [[b]] [[sub/b]] [[docs/sub/b|t]]",
+        );
+        d.file("docs2/c.md", "[c](c.md) [gone](../docs/gone.md)");
+        let ix = index(&d);
+        let (old, new) = (d.path().join("docs"), d.path().join("my notes"));
+        let counts: Vec<_> = ix
+            .links_to_update(&old, &new)
+            .into_iter()
+            .map(|f| (f.rel, f.links))
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                ("a.md".into(), 4),
+                ("docs/a.md".into(), 1),
+                ("docs/sub/b.md".into(), 2)
+            ]
+        );
+        let plan = ix.plan_rename(&old, &new);
+        fs::rename(&old, &new).unwrap();
+        let (updated, failed) = plan.apply();
+        assert_eq!((updated.len(), failed.len()), (3, 0));
+        assert_eq!(
+            d.read("a.md"),
+            "[a](./my%20notes/a#x) ![i](<my notes/img/i.png>) [dir](my%20notes/) [[b]] [[sub/b]] [[my notes/sub/b|t]]"
+        );
+        assert_eq!(
+            d.read("my notes/a.md"),
+            "![i](img/i.png) [b](sub/b.md) [up](../a.md) [round](sub/b.md)"
+        );
+        assert_eq!(
+            d.read("my notes/sub/b.md"),
+            "[root](/my%20notes/a.md) [a](../a.md) [[my notes/a]]"
+        );
+        assert_eq!(d.read("docs2/c.md"), "[c](c.md) [gone](../docs/gone.md)");
+        // Nothing left to do afterwards.
+        assert_eq!(index(&d).links_to_update(&old, &new), []);
+    }
+
+    #[test]
+    fn a_page_name_that_would_mean_another_page_gets_its_folder() {
+        let d = TestDir::new();
+        d.file("a/Page.md", "");
+        d.file("b/Page.md", "");
+        d.file("x.md", "[[Page]] [[b/Page]]");
+        let plan = index(&d).plan_rename(&d.path().join("a"), &d.path().join("c"));
+        assert_eq!(plan.edits[0].after, "[[c/Page]] [[b/Page]]");
     }
 
     #[test]

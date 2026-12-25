@@ -2,7 +2,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -28,6 +28,24 @@ pub fn path_key(p: &Path) -> String {
     } else {
         s
     }
+}
+
+/// Where `path` is after `old` became `new`. `None` when it is neither `old`
+/// nor something inside it.
+pub fn moved(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
+    let (path, old) = (normalize(path), normalize(old));
+    let mut rest = path.components();
+    for part in old.components() {
+        if path_key(rest.next()?.as_ref()) != path_key(part.as_ref()) {
+            return None;
+        }
+    }
+    let rest = rest.as_path();
+    Some(if rest.as_os_str().is_empty() {
+        new.to_path_buf()
+    } else {
+        new.join(rest)
+    })
 }
 
 /// Writes through a temporary file in the same folder, so a crash leaves
@@ -169,6 +187,22 @@ pub fn decode_text(bytes: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::testdir::TestDir;
+
+    #[test]
+    fn paths_follow_a_renamed_folder() {
+        let to = |p: &str| {
+            moved(Path::new(p), Path::new("/n/docs"), Path::new("/n/new"))
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+        };
+        assert_eq!(to("/n/docs").as_deref(), Some("/n/new"));
+        assert_eq!(to("/n/docs/a/b.md").as_deref(), Some("/n/new/a/b.md"));
+        assert_eq!(to("/n/x/../docs/b.md").as_deref(), Some("/n/new/b.md"));
+        assert_eq!(
+            (to("/n/docs2/b.md"), to("/n/docs.md"), to("/n")),
+            (None, None, None)
+        );
+        assert_eq!(to("/n/DOCS/b.md").is_some(), cfg!(windows));
+    }
 
     #[test]
     fn atomic_write_replaces_and_leaves_no_temp_file() {

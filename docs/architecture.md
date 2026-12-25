@@ -46,11 +46,13 @@ The core owns everything that touches the operating system. Logic that needs no 
 | Module | What it does |
 |---|---|
 | `drafts.rs` | Text of unsaved documents, one file per draft, written so that a crash leaves the old draft or the new one. A damaged draft is skipped, never deleted. |
-| `history.rs` | A version of a document for every save, in the app data folder. Autosaves within 2 minutes become one version. Limits: 30 days, 100 versions and 20 MB per document, 200 MB in total. The first version of a file, and any version another program wrote, is kept as an original. |
+| `history.rs` | A version of a document for every save, in the app data folder. Autosaves within 2 minutes become one version. Limits: 30 days and 50 versions (both are settings; 0 versions stores no new ones), 20 MB per document, 200 MB in total. The first version of a file, and any version another program wrote, is kept as an original. |
 | `markdown.rs` | Finds links, wiki links and headings without rendering, and skips code. |
 | `index.rs`, `check.rs` | Which page links to which, resolving `[[page]]`, updating links after a rename; broken links and missing images. |
 | `search.rs`, `walk.rs`, `jobs.rs` | Text search and checks over a folder. They have a budget, skip binary files and stop when a newer job of the same kind starts. Results go to the frontend file by file through a channel. |
-| `files.rs`, `assets.rs` | Creating, renaming and recycling files; pictures saved next to a document in `assets/`. |
+| `files.rs`, `assets.rs` | Creating and renaming files and folders, recycling files; pictures saved in a folder next to a document, `assets/` unless the setting says otherwise. |
+| `probe.rs` | Which of the recent files are still there. A drive that doesn't answer in 1.5 seconds counts as unknown and is not asked again until it does. |
+| `../src/pdf.rs` | Not in the core crate: writes the page as a PDF with WebView2's print engine. |
 | `error.rs` | Errors are short codes. `errorText()` in `src/core/api.js` turns them into text in the chosen language. |
 
 ## Frontend (`src/`)
@@ -97,7 +99,7 @@ Mermaid is imported lazily, only when a document contains a diagram.
 | `findreplace.js`, `tables.js`, `smart-paste.js`, `insert-menu.js`, `toc.js`, `images.js` | Editing Markdown source: each takes the text and a position, and returns the new text |
 | `callouts.js`, `wikilinks.js` | Plugins for markdown-it |
 | `diff.js`, `viewer.js`, `diagrams.js` | Rows of a comparison; zooming a picture; diagrams as SVG and PNG |
-| `export-html.js`, `print.js`, `print.css` | The document as one HTML file, and on paper |
+| `export-html.js`, `print.js`, `print.css` | The document as one HTML file, on paper and as PDF |
 
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.

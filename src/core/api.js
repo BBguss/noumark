@@ -3,7 +3,9 @@
 // either into text for the user.
 
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { prefs } from '../prefs.js';
 import { STRINGS, t } from '../strings.js';
+import { renameRecent } from './recents.js';
 
 export function errorText(error) {
   const code = String(error?.message ?? error);
@@ -17,23 +19,33 @@ export const drafts = {
   discard: (id) => invoke('draft_discard', { id }),
 };
 
+// The core applies these at the next save, and to all documents once per start.
+const keep = () => ({ versions: prefs.historyVersions, days: prefs.historyDays });
+
 export const history = {
   /** `before` is what the file held before this save. */
-  save: (path, content, before = null, manual = false) => invoke('history_save', { path, content, before, manual }),
+  save: (path, content, before = null, manual = false) =>
+    invoke('history_save', { path, content, before, manual, keep: keep() }),
   list: (path) => invoke('history_list', { path }),
   read: (path, id) => invoke('history_read', { path, id }),
   forget: (path) => invoke('history_forget', { path }),
+  /** Deletes the stored versions of all documents. Can't be undone, so ask first. */
+  clear: () => invoke('history_clear'),
 };
 
 export const files = {
   create: (dir, name, content = '') => invoke('create_file', { dir, name, content }),
   createFolder: (dir, name) => invoke('create_folder', { dir, name }),
-  /** For each path whether the file no longer exists. */
-  missing: (paths) => invoke('missing_files', { paths }),
-  /** { path, links: [{ path, rel, links }] }: the new path and who links to the file. */
+  /** For each path whether it is still there; null when that is not known. */
+  exist: (paths) => invoke('paths_exist', { paths }),
+  /** For a file or folder. { path, links: [{ path, rel, links }] }: the new path, and the files with links that would break. */
   previewRename: (root, path, name) => invoke('rename_preview', { root, path, name }),
   /** `updateLinks` rewrites other files, so ask the user first. */
-  rename: (root, path, name, updateLinks = false) => invoke('rename_file', { root, path, name, updateLinks }),
+  async rename(root, path, name, updateLinks = false) {
+    const done = await invoke('rename_file', { root, path, name, updateLinks, keep: keep() });
+    renameRecent(path, done.path);
+    return done;
+  },
   /** Resolves to false when the user kept the file. */
   trash: (path) => invoke('trash_file', { path }),
   reveal: (path) => invoke('reveal', { path }),
@@ -51,9 +63,13 @@ const raw = (cmd, bytes, headers) =>
   invoke(cmd, bytes, { headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, encodeURIComponent(v)])) });
 
 export const images = {
-  /** Saves image bytes next to the document: { path, link, created }. */
-  save: (document, name, bytes) => raw('save_image', bytes, { 'x-document': document, 'x-name': name }),
-  add: (document, source) => invoke('add_image', { document, source }),
+  /**
+   * Saves image bytes in `folder` next to the document: { path, link, created }.
+   * An empty folder name means the document's own folder.
+   */
+  save: (document, folder, name, bytes) => raw('save_image', bytes, { 'x-document': document, 'x-folder': folder, 'x-name': name }),
+  /** Links a picture that is on disk; one from elsewhere is copied to `folder`. */
+  add: (document, folder, source) => invoke('add_image', { document, folder, source }),
   dataUri: (path) => invoke('image_data', { path }),
   savePng: (path, bytes) => raw('save_png', bytes, { 'x-path': path }),
 };

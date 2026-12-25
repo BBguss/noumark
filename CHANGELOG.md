@@ -17,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
 - Every save keeps a version of the document on your computer, for up to 30 days and 200 MB.
 - A Recent section in the sidebar and on the start screen: pinned files on top, the others by day, with actions to pin, remove and clear. Files that are gone are marked and can be looked for. The command palette lists recent files first.
-- The files in the sidebar have a menu: new file, new folder, rename (`F2`) and move to the Recycle Bin (`Del`). When other files link to a renamed file, Noumark offers to update those links.
+- The files in the sidebar have a menu: new file, new folder, rename (`F2`) and move to the Recycle Bin (`Del`). Folders can be renamed too. When a new name would break links, Noumark offers to update them.
 - Search in the whole folder (`Ctrl+Shift+F`), in the sidebar. A click on a result opens the file at that line.
 - Links, in the sidebar: which files link to the open one, and every link in the folder that leads nowhere. A missing page can be created from there.
 - Find in the source editor: matches are marked in the Markdown, with or without case. Replace one or all of them (Ctrl+H); a version of the text is kept before "Replace all".

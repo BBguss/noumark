@@ -1,11 +1,16 @@
-// Recent and pinned files. 0.1.0 stored "recent" as a list of paths; that list
-// is still written, so going back to 0.1.0 keeps working.
+// Recent and pinned files. Nothing here touches the files themselves.
+//
+// 0.1.0 stored "recent" as a list of paths; that list is still written, so
+// going back to 0.1.0 keeps working.
 
+import { invoke } from '@tauri-apps/api/core';
 import { store } from '../prefs.js';
-import { pathKey } from './documents.js';
+import { t } from '../strings.js';
+import { movedPath, pathKey } from './documents.js';
 
-export const MAX_RECENT = 12;
+export const MAX_RECENT = 30;
 export const MAX_PINNED = 50;
+const MAX_OLD = 12;
 
 const same = (a, b) => pathKey(a) === pathKey(b);
 
@@ -15,7 +20,7 @@ function trim(list) {
   return [...pinned, ...others];
 }
 
-/** [{ path, pinned, time }]: pinned files first, then newest first. */
+/** [{ path, pinned, time }]: pinned files first, then newest first. `time` is when it was last opened, 0 if unknown. */
 export function loadRecents() {
   const stored = store.get('recents', null);
   const out = [];
@@ -32,7 +37,8 @@ export function loadRecents() {
 function saveRecents(list) {
   const out = trim(list);
   store.set('recents', out);
-  store.set('recent', out.map((r) => r.path).slice(0, MAX_RECENT));
+  const newest = out.toSorted((a, b) => b.time - a.time);
+  store.set('recent', newest.map((r) => r.path).slice(0, MAX_OLD));
   return out;
 }
 
@@ -56,7 +62,39 @@ export function setPinned(path, pinned) {
 }
 
 export const removeRecent = (path) => saveRecents(loadRecents().filter((r) => !same(r.path, path)));
-export const renameRecent = (from, to) =>
-  saveRecents(loadRecents().map((r) => (same(r.path, from) ? { ...r, path: to } : r)));
+
+/** Keeps the entries of a file or folder that was renamed. files.rename() in api.js calls this. */
+export function renameRecent(from, to) {
+  const list = loadRecents().map((r) => ({ ...r, moved: movedPath(r.path, from, to) }));
+  // Any other entry with a new path belongs to a file that is gone by now.
+  const stale = (r) => !r.moved && list.some((o) => o.moved && same(o.moved, r.path));
+  return saveRecents(list.filter((r) => !stale(r)).map(({ moved, ...r }) => ({ ...r, path: moved ?? r.path })));
+}
+
 /** Forgets the recent files and keeps the pinned ones. */
 export const clearRecents = () => saveRecents(loadRecents().filter((r) => r.pinned));
+
+/**
+ * The same list with `missing` for each file: true, false, or null when that
+ * is not known, because its drive did not answer or is on another computer.
+ * Missing files stay in the list: a drive that is unplugged may come back.
+ */
+export async function checkMissing(list) {
+  const found = await invoke('paths_exist', { paths: list.map((r) => r.path) }).catch(() => []);
+  return list.map((r, i) => ({ ...r, missing: typeof found[i] === 'boolean' ? !found[i] : null }));
+}
+
+/** Splits a list into [{ id, items }], without empty groups: pinned, today, yesterday, earlier. */
+export function groupRecents(list, now = Date.now()) {
+  const day = new Date(now);
+  const today = day.setHours(0, 0, 0, 0);
+  // Not 24 hours before: days are shorter or longer when the clock changes.
+  const yesterday = day.setDate(day.getDate() - 1);
+  const groups = { pinned: [], today: [], yesterday: [], earlier: [] };
+  for (const r of list) {
+    groups[r.pinned ? 'pinned' : r.time >= today ? 'today' : r.time >= yesterday ? 'yesterday' : 'earlier'].push(r);
+  }
+  return Object.entries(groups).flatMap(([id, items]) => (items.length ? [{ id, items }] : []));
+}
+
+export const groupLabel = (id) => t(`recents.${id}`);

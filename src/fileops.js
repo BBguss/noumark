@@ -2,7 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { errorText, files } from './core/api.js';
-import { pathKey, samePath } from './core/documents.js';
+import { movedPath, pathKey, samePath } from './core/documents.js';
 import { removeRecent } from './core/recents.js';
 import { splitWiki } from './core/wikilinks.js';
 import { ask } from './dialog.js';
@@ -16,7 +16,7 @@ import { paintRecent, pinItem } from './recent.js';
 import { showSide } from './sidebar.js';
 import { state } from './state.js';
 import { t } from './strings.js';
-import { activeTab, closeTab, moved, showTab, tabOf } from './tabs.js';
+import { activeTab, allTabs, closeTab, moved, showTab, tabOf } from './tabs.js';
 import { focusRow, refreshTree, renderTree, startNaming } from './tree.js';
 
 const DOCUMENT_RE = /\.(md|markdown|mdown|mkd|txt)$/i;
@@ -110,8 +110,8 @@ export async function createLinked(from, dest, wiki = false) {
     if (!path) throw 'invalid';
     const parents = [];
     for (let d = dirname(path); d.length > state.root.length; d = dirname(d)) parents.unshift(d);
-    const gone = parents.length ? await files.missing(parents) : [];
-    for (const [i, dir] of parents.entries()) if (gone[i]) await files.createFolder(folderOf(dir), basename(dir));
+    const there = parents.length ? await files.exist(parents) : [];
+    for (const [i, dir] of parents.entries()) if (there[i] === false) await files.createFolder(folderOf(dir), basename(dir));
     const made = await files.create(folderOf(path), basename(path));
     refreshTree({ force: true });
     if ((await openFile(made, { newTab: true })) === 'opened') setMode('edit');
@@ -124,9 +124,14 @@ export async function createLinked(from, dest, wiki = false) {
 
 // ───────── rename ─────────
 
-export function startRename(path) {
-  const value = basename(path).replace(MD_RE, '');
-  askName({ path, value, done: (name) => rename(path, name) });
+export function startRename(path, folder = false) {
+  const name = basename(path);
+  const ext = folder ? '' : (/\.[^.]+$/.exec(name)?.[0] ?? '');
+  askName({
+    path,
+    value: folder ? name : name.replace(MD_RE, ''),
+    done: (typed) => rename(path, folder || DOCUMENT_RE.test(typed) ? typed : typed + ext),
+  });
 }
 
 /** Resolves to whether other files should be changed too, or to null to stop. */
@@ -142,15 +147,15 @@ async function askAboutLinks(list) {
 }
 
 /** What startNaming() expects of `done`. */
-async function rename(path, typed) {
-  const ext = /\.[^.]+$/.exec(basename(path))?.[0] ?? '';
-  const to = DOCUMENT_RE.test(typed) ? typed : typed + ext;
+async function rename(path, to) {
   if (to === basename(path)) return;
   const { root } = state;
-  const tab = tabOf(path);
   let result;
   try {
-    if (tab && (tab.dirty || tab === activeTab()) && ((await showTab(tab.id)) !== 'opened' || !(await settle()))) return;
+    // Text that is on its way into a file has to arrive before the file moves.
+    for (const { id } of allTabs().filter((tab) => movedPath(tab.path, path, path) && (tab.dirty || tab === activeTab()))) {
+      if ((await showTab(id)) !== 'opened' || !(await settle())) return;
+    }
     const update = await askAboutLinks((await files.previewRename(root, path, to)).links);
     if (update === null) return;
     // The document on screen may be one of those that get new links.
@@ -158,12 +163,18 @@ async function rename(path, typed) {
     result = await whileNotSaving(async () => {
       const done = await files.rename(root, path, to, update);
       moved(path, done.path);
+      for (const dirs of [state.openDirs, state.newDirs]) {
+        for (const dir of [...dirs]) {
+          const next = movedPath(dir, path, done.path);
+          if (next && dirs.delete(dir)) dirs.add(next);
+        }
+      }
       return done;
     });
   } catch (e) {
     return failed(e);
   }
-  if (samePath(state.path, result.path)) showName();
+  if (movedPath(state.path, result.path, result.path)) showName();
   paintRecent();
   reloadFromDisk();
   await refreshTree({ force: true });
@@ -210,6 +221,7 @@ const fileMenu = (path) => [
 const folderMenu = (dir) => [
   { icon: 'fileNew', label: t('file.newHere'), run: () => newFileIn(dir) },
   { icon: 'folderNew', label: t('file.newFolder'), run: () => newFolderIn(dir) },
+  ...(samePath(dir, state.root) ? [] : [{ icon: 'edit', label: t('file.rename'), key: 'F2', run: () => startRename(dir, true) }]),
   '|',
   { icon: 'folder', label: t('file.reveal'), run: () => reveal(dir) },
 ];
@@ -221,10 +233,10 @@ export function initFileMenus() {
   // The empty space below the files and the folder name stand for the folder.
   onContextMenu($('#side-files'), '.side-list', () => state.root && folderMenu(state.root));
   tree.addEventListener('keydown', (e) => {
-    const { path } = e.target.dataset;
-    if (!path || e.ctrlKey || e.altKey || e.shiftKey) return;
-    if (e.key === 'F2') startRename(path);
-    else if (e.key === 'Delete') trashFile(path);
+    const { path, dir } = e.target.dataset;
+    if ((!path && !dir) || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.key === 'F2') startRename(path ?? dir, !path);
+    else if (e.key === 'Delete' && path) trashFile(path);
     else return;
     e.preventDefault();
   });

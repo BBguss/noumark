@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod pdf;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use std::time::Duration;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use noumark_core::document::{self, Document, Outcome};
 use noumark_core::error::{from_io, REFUSED};
+use noumark_core::fsutil::moved;
 use noumark_core::links::{self, Link};
 use noumark_core::paths::{self, normalize, percent_decode};
 use noumark_core::scan::{scan, Limits, Scan};
@@ -25,7 +27,8 @@ struct AppState {
     /// Files to open that arrived before the frontend was listening:
     /// (frontend ready, queued paths).
     pending: Mutex<(bool, Vec<String>)>,
-    watcher: Mutex<Option<RecommendedWatcher>>,
+    /// The document on screen and what watches its folder.
+    watcher: Mutex<Option<(PathBuf, RecommendedWatcher)>>,
     /// Background colour of the active theme, reported by the frontend and
     /// persisted so the next launch paints the window in the right colour.
     background: Mutex<[u8; 3]>,
@@ -182,14 +185,18 @@ async fn save_copy(
 /// Watches the parent directory (not the file) so atomic-rename saves from
 /// other editors and tools are still picked up.
 #[tauri::command]
-fn watch_file(app: AppHandle, state: State<AppState>, path: String) -> Result<(), String> {
-    let target = PathBuf::from(&path);
+fn watch_file(app: AppHandle, path: PathBuf) -> Result<(), String> {
+    watch(&app, path)
+}
+
+fn watch(app: &AppHandle, target: PathBuf) -> Result<(), String> {
     let dir = target
         .parent()
         .ok_or("file has no parent directory")?
         .to_path_buf();
     let name = target.file_name().map(|n| n.to_ascii_lowercase());
-    let emit_path = path.clone();
+    let emit_path = target.clone();
+    let emitter = app.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let Ok(ev) = res else { return };
         if !matches!(ev.kind, EventKind::Modify(_) | EventKind::Create(_)) {
@@ -200,15 +207,25 @@ fn watch_file(app: AppHandle, state: State<AppState>, path: String) -> Result<()
             .iter()
             .any(|p| p.file_name().map(|n| n.to_ascii_lowercase()) == name)
         {
-            let _ = app.emit("file-changed", &emit_path);
+            let _ = emitter.emit("file-changed", &emit_path);
         }
     })
     .map_err(|e| e.to_string())?;
     watcher
         .watch(&dir, RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
-    *state.watcher.lock().unwrap() = Some(watcher);
+    *app.state::<AppState>().watcher.lock().unwrap() = Some((target, watcher));
     Ok(())
+}
+
+/// Windows can't rename a folder while something below it is watched. If that
+/// is so, stops watching and returns the document, to be watched again.
+fn stop_watching(app: &AppHandle, folder: &Path) -> Option<PathBuf> {
+    let state = app.state::<AppState>();
+    let mut watcher = state.watcher.lock().unwrap();
+    let (doc, _) = watcher.as_ref()?;
+    moved(doc, folder, folder)?;
+    watcher.take().map(|(doc, _)| doc)
 }
 
 #[tauri::command]
@@ -384,6 +401,7 @@ fn main() {
             commands::history_list,
             commands::history_read,
             commands::history_forget,
+            commands::history_clear,
             commands::search_folder,
             commands::check_folder,
             commands::cancel_job,
@@ -392,7 +410,7 @@ fn main() {
             commands::resolve_wiki,
             commands::create_file,
             commands::create_folder,
-            commands::missing_files,
+            commands::paths_exist,
             commands::rename_preview,
             commands::rename_file,
             commands::trash_file,
@@ -401,6 +419,7 @@ fn main() {
             commands::add_image,
             commands::image_data,
             commands::save_png,
+            pdf::export_pdf,
             take_pending,
             set_background,
             read_document,

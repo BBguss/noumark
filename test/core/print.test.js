@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { preparePrint, printDocument } from '../../src/core/print.js';
+import { exportPdf, preparePrint, printDocument } from '../../src/core/print.js';
 import { render } from '../../src/md.js';
 
 window.__TAURI_INTERNALS__ = { convertFileSrc: (path) => `docimg://localhost/${encodeURIComponent(path)}` };
@@ -45,4 +45,31 @@ test('the page is restored when the dialog closes, or fails to open', async () =
   };
   await expect(printDocument({ doc, source, title: 'Plan' })).rejects.toThrow('blocked');
   expect(document.title).toBe('Noumark');
+});
+
+test('a PDF is written in light colours with the chosen paper, and the page comes back', async () => {
+  const doc = page('dark');
+  let target = 'C:\\out\\Plan';
+  let seen;
+  let fail = false;
+  const calls = [];
+  window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd !== 'export_pdf') return target;
+    seen = [document.documentElement.dataset.theme, document.head.lastElementChild.textContent];
+    if (fail) throw 'pdf';
+  };
+  const options = { doc, source, title: 'Plan', draw, dir: 'C:\\out' };
+  expect(await exportPdf({ ...options, landscape: true, margin: 10 })).toBe('C:\\out\\Plan.pdf');
+  expect(calls[0][1].options.defaultPath).toBe('C:\\out\\Plan.pdf');
+  expect(calls[1]).toEqual(['export_pdf', { path: 'C:\\out\\Plan.pdf', paper: { width: 210, height: 297, margin: 10, landscape: true } }]);
+  expect(seen).toEqual(['light', '@page { margin: 10mm; } :root { --page-room: 190mm; }']);
+  fail = true;
+  await expect(exportPdf(options)).rejects.toBe('pdf');
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(document.head.textContent).not.toContain('page-room');
+  target = null;
+  calls.length = 0;
+  expect(await exportPdf(options)).toBeNull();
+  expect(calls).toHaveLength(1);
 });

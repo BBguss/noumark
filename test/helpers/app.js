@@ -126,7 +126,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
     open_path: () => null,
     reveal: () => null,
     rebase_links: ({ source }) => ({ source, links: 0 }),
-    missing_files: ({ paths }) => paths.map((p) => !disk.has(p) && !folders.has(p)),
+    paths_exist: ({ paths }) => paths.map((p) => disk.has(p) || folders.has(p)),
     create_file({ dir, name, content }) {
       const p = `${dir}\\${/\.\w+$/.test(name) ? name : `${name}.md`}`;
       if (disk.has(p)) throw 'exists';
@@ -142,9 +142,12 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
       return { path: renamed(p, name), links: [] };
     },
     rename_file({ path: p, name }) {
-      disk.set(renamed(p, name), disk.get(p));
-      disk.delete(p);
-      return { path: renamed(p, name), updated: [], failed: [] };
+      const to = renamed(p, name);
+      for (const old of [...disk.keys()].filter((x) => x === p || x.startsWith(`${p}\\`))) {
+        disk.set(to + old.slice(p.length), disk.get(old));
+        disk.delete(old);
+      }
+      return { path: to, updated: [], failed: [] };
     },
     trash_file: ({ path: p }) => disk.delete(p),
     // Plain text only, as the page never asks for more.

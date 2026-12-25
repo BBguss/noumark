@@ -7,16 +7,33 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error;
-use crate::fsutil::{path_key, write_atomic};
+use crate::fsutil::{moved, path_key, write_atomic};
 
+/// The limits the user can change.
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Keep {
+    /// Versions of each document. 0: store no new ones.
+    pub versions: usize,
+    pub days: u64,
+}
+
+impl Default for Keep {
+    fn default() -> Self {
+        Self {
+            versions: 50,
+            days: 30,
+        }
+    }
+}
+
+/// The limits that are fixed.
 #[derive(Clone, Copy, Debug)]
 pub struct Policy {
-    pub max_age_ms: u64,
-    pub max_versions: usize,
     pub max_doc_bytes: u64,
     pub max_total_bytes: u64,
     /// Larger documents get no history.
@@ -31,8 +48,6 @@ const MB: u64 = 1024 * 1024;
 impl Default for Policy {
     fn default() -> Self {
         Self {
-            max_age_ms: 30 * DAY,
-            max_versions: 100,
             max_doc_bytes: 20 * MB,
             max_total_bytes: 200 * MB,
             max_version_bytes: 5 * MB,
@@ -89,6 +104,7 @@ struct Doc {
 pub struct History {
     dir: PathBuf,
     policy: Policy,
+    keep: Mutex<Keep>,
 }
 
 /// FNV-1a: stable across versions of the app, unlike the hasher in std.
@@ -108,7 +124,28 @@ impl History {
         Self {
             dir: app_data.join("history"),
             policy,
+            keep: Mutex::default(),
         }
+    }
+
+    /// Follows the settings. Switching the history off keeps the versions there
+    /// are until they are too old.
+    pub fn set_keep(&self, keep: Keep) {
+        *self.keep.lock().unwrap_or_else(PoisonError::into_inner) = keep;
+    }
+
+    fn keep(&self) -> Keep {
+        *self.keep.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_old(&self, v: &Version, now: u64) -> bool {
+        now.saturating_sub(v.time) > self.keep().days.max(1).saturating_mul(DAY)
+    }
+
+    /// The folders of all documents.
+    fn dirs(&self) -> impl Iterator<Item = PathBuf> {
+        let entries = fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        entries.map(|e| e.path())
     }
 
     /// The folder of a document. Two paths with the same hash get their own.
@@ -172,7 +209,8 @@ impl History {
         kind: Kind,
         now: u64,
     ) -> Result<bool, String> {
-        if content.len() as u64 > self.policy.max_version_bytes {
+        let off = self.keep().versions == 0;
+        if off || content.len() as u64 > self.policy.max_version_bytes {
             return Ok(false);
         }
         let dir = self.doc_dir(path);
@@ -239,12 +277,15 @@ impl History {
 
     /// Drops versions over the limits. The newest one always stays.
     fn trim_doc(&self, dir: &Path, now: u64) {
+        let keep = match self.keep().versions {
+            0 => usize::MAX,
+            n => n,
+        };
         let mut bytes = 0;
         for (i, v) in Self::versions(dir).iter().enumerate() {
             bytes += v.size;
-            let old = now.saturating_sub(v.time) > self.policy.max_age_ms;
-            if i > 0 && (old || i >= self.policy.max_versions || bytes > self.policy.max_doc_bytes)
-            {
+            let old = self.is_old(v, now);
+            if i > 0 && (old || i >= keep || bytes > self.policy.max_doc_bytes) {
                 let _ = fs::remove_file(dir.join(&v.id));
             }
         }
@@ -253,17 +294,10 @@ impl History {
     /// Applies the limits to all documents. Meant to run once per start.
     pub fn clean(&self, now: u64) {
         let mut all = Vec::new();
-        for dir in fs::read_dir(&self.dir).into_iter().flatten().flatten() {
-            let dir = dir.path();
+        for dir in self.dirs() {
             let versions = Self::versions(&dir);
-            let expired = |v: &Version| now.saturating_sub(v.time) > self.policy.max_age_ms;
-            if versions.iter().all(expired) {
-                // Only files this module wrote: the folder goes when empty.
-                for v in &versions {
-                    let _ = fs::remove_file(dir.join(&v.id));
-                }
-                let _ = fs::remove_file(dir.join("doc.json"));
-                let _ = fs::remove_dir(&dir);
+            if versions.iter().all(|v| self.is_old(v, now)) {
+                let _ = remove_doc(&dir);
                 continue;
             }
             self.trim_doc(&dir, now);
@@ -283,14 +317,31 @@ impl History {
         }
     }
 
-    /// Keeps the history of a file that was renamed or moved.
+    /// Keeps the history of a file, or of all files in a folder, that was
+    /// renamed or moved.
     pub fn renamed(&self, old: &Path, new: &Path) -> Result<(), String> {
+        let docs: Vec<_> = self
+            .dirs()
+            .filter_map(|dir| {
+                let from = PathBuf::from(read_doc(&dir)?.path);
+                let to = moved(&from, old, new)?;
+                Some((from, to))
+            })
+            .collect();
+        let mut result = Ok(());
+        for (from, to) in docs {
+            result = result.and(self.move_doc(&from, &to));
+        }
+        result
+    }
+
+    fn move_doc(&self, old: &Path, new: &Path) -> Result<(), String> {
         let from = self.doc_dir(old);
-        if path_key(old) == path_key(new) || !from.join("doc.json").exists() {
+        if path_key(old) == path_key(new) {
             return Ok(());
         }
         // Versions of an older file at the new path would mix with these.
-        self.forget(new);
+        self.forget(new)?;
         let to = self.doc_dir(new);
         fs::rename(&from, &to).map_err(|e| e.to_string())?;
         let doc = Doc {
@@ -302,14 +353,36 @@ impl History {
     }
 
     /// Deletes all versions of a document.
-    pub fn forget(&self, path: &Path) {
-        let dir = self.doc_dir(path);
-        for v in Self::versions(&dir) {
-            let _ = fs::remove_file(dir.join(v.id));
-        }
-        let _ = fs::remove_file(dir.join("doc.json"));
-        let _ = fs::remove_dir(dir);
+    pub fn forget(&self, path: &Path) -> Result<(), String> {
+        remove_doc(&self.doc_dir(path))
     }
+
+    /// Deletes all versions of all documents. What can't be deleted is an
+    /// error, because the user has to know that something is left.
+    pub fn clear(&self) -> Result<(), String> {
+        let mut result = Ok(());
+        for dir in self.dirs() {
+            result = result.and(remove_doc(&dir));
+        }
+        result
+    }
+}
+
+/// Removes the files this module wrote, and the folder if nothing else is in it.
+fn remove_doc(dir: &Path) -> Result<(), String> {
+    let mut result = Ok(());
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // What a crash left behind has text of the document too.
+        let unfinished = name.starts_with('.') && name.ends_with(".tmp");
+        if parse(&name).is_some() || unfinished {
+            result = result.and(fs::remove_file(e.path()));
+        }
+    }
+    result.map_err(|e| error::from_io(&e))?;
+    let _ = fs::remove_file(dir.join("doc.json"));
+    let _ = fs::remove_dir(dir);
+    Ok(())
 }
 
 fn name(time: u64, kind: Kind) -> String {
@@ -399,12 +472,15 @@ mod tests {
     fn limits_by_number_size_and_age() {
         let d = TestDir::new();
         let policy = Policy {
-            max_versions: 3,
             max_doc_bytes: 25,
             max_version_bytes: 20,
             ..Default::default()
         };
         let h = History::new(d.path(), policy);
+        h.set_keep(Keep {
+            versions: 3,
+            days: 30,
+        });
         let p = Path::new("/n/a.md");
         for i in 0..6 {
             h.save(p, &format!("v{i}"), None, Kind::Manual, T + i)
@@ -421,6 +497,51 @@ mod tests {
             .unwrap());
         h.save(p, "new", None, Kind::Manual, T + 40 * DAY).unwrap();
         assert_eq!(texts(&h, p), [(Kind::Manual, "new".into())]);
+    }
+
+    #[test]
+    fn a_smaller_number_applies_at_the_next_save_and_off_deletes_nothing() {
+        let d = TestDir::new();
+        let h = History::new(d.path(), Policy::default());
+        let keep = |versions, days| h.set_keep(Keep { versions, days });
+        let p = Path::new("/n/a.md");
+        let save = |i: u64| h.save(p, &format!("v{i}"), None, Kind::Manual, T + i);
+        for i in 0..60 {
+            save(i).unwrap();
+        }
+        assert_eq!(h.list(p).len(), 50);
+        keep(0, 30);
+        assert_eq!(save(60), Ok(false));
+        h.clean(T + 61);
+        assert_eq!(h.list(p).len(), 50);
+        keep(20, 30);
+        assert_eq!(save(61), Ok(true));
+        assert_eq!(h.list(p).len(), 20);
+        keep(0, 30);
+        h.clean(T + 31 * DAY);
+        assert!(h.list(p).is_empty());
+
+        keep(20, 7);
+        save(62).unwrap();
+        h.clean(T + 6 * DAY);
+        assert_eq!(h.list(p).len(), 1);
+        h.clean(T + 8 * DAY);
+        assert!(h.list(p).is_empty());
+    }
+
+    #[test]
+    fn clearing_leaves_nothing_of_any_document() {
+        let d = TestDir::new();
+        let h = History::new(d.path(), Policy::default());
+        assert_eq!(h.clear(), Ok(()));
+        let (a, b) = (Path::new("/n/a.md"), Path::new("/n/b.md"));
+        for p in [a, b] {
+            h.save(p, "text", Some("older"), Kind::Auto, T).unwrap();
+        }
+        fs::write(h.doc_dir(a).join(".x.md.1-1.tmp"), "text").unwrap();
+        assert_eq!(h.clear(), Ok(()));
+        assert_eq!(fs::read_dir(d.path().join("history")).unwrap().count(), 0);
+        assert!(h.save(a, "new", None, Kind::Auto, T + 1).unwrap());
     }
 
     #[test]
@@ -459,7 +580,7 @@ mod tests {
         assert!(h.list(a).is_empty());
         assert_eq!(texts(&h, b), [(Kind::Manual, "a".into())]);
         h.renamed(Path::new("/n/none.md"), a).unwrap();
-        h.forget(b);
+        h.forget(b).unwrap();
         assert!(h.list(b).is_empty());
     }
 

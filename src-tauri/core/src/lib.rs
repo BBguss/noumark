@@ -16,6 +16,7 @@ pub mod jobs;
 pub mod links;
 pub mod markdown;
 pub mod paths;
+pub mod probe;
 pub mod scan;
 pub mod search;
 pub mod text;

@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import { clipboardImages, imageMarkdown, imageName, imagePaths, insertImages } from '../../src/core/images.js';
+import { prefs } from '../../src/prefs.js';
 
 const now = new Date(2026, 11, 5, 9, 7, 3);
 const DOC = 'C:\\n\\a.md';
@@ -48,7 +49,16 @@ test('pictures from the clipboard and from disk become Markdown', async () => {
   expect(calls[0][0]).toBe('save_image');
   expect([...calls[0][1]]).toEqual([1, 2]);
   expect(calls[0][2].headers['x-name']).toBe('image-2026-12-05-090703');
-  expect(calls[1].slice(0, 2)).toEqual(['add_image', { document: DOC, source: 'C:\\p\\My cat.jpg' }]);
+  expect(calls[0][2].headers['x-folder']).toBe('assets');
+  expect(calls[1].slice(0, 2)).toEqual(['add_image', { document: DOC, folder: 'assets', source: 'C:\\p\\My cat.jpg' }]);
+});
+
+test('pictures go to the folder from the settings', async () => {
+  prefs.imageFolder = '';
+  await insertImages(DOC, [picture('a.png'), 'C:\\p\\b.png'], now);
+  prefs.imageFolder = 'assets';
+  expect(calls[0][2].headers['x-folder']).toBe('');
+  expect(calls[1][1].folder).toBe('');
 });
 
 test('one picture that fails does not stop the others', async () => {

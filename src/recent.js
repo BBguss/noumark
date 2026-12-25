@@ -1,8 +1,7 @@
 // The recent files, in the sidebar and on the start page.
 
-import { files } from './core/api.js';
 import { pathKey } from './core/documents.js';
-import { clearRecents, loadRecents, removeRecent, renameRecent, setPinned } from './core/recents.js';
+import { checkMissing, clearRecents, groupLabel, groupRecents, loadRecents, removeRecent, renameRecent, setPinned } from './core/recents.js';
 import { openFile } from './document.js';
 import { $, docEl, escapeHtml, focusDocument, toast } from './dom.js';
 import { copyPath, pickOne, reveal } from './files.js';
@@ -12,7 +11,7 @@ import { MD_RE, basename, dirname } from './paths.js';
 import { store } from './prefs.js';
 import { fillRows, rowKeys } from './rows.js';
 import { t } from './strings.js';
-import { clock, dayName, dayOf, shortTime } from './time.js';
+import { clock, dayName, shortTime } from './time.js';
 
 const FEW = 5; // in the sidebar, before "Show all"
 const START = 6; // on the start page
@@ -25,16 +24,15 @@ export const isMissing = (path) => missing.has(pathKey(path));
 const isPinned = (path) => loadRecents().some((r) => r.pinned && pathKey(r.path) === pathKey(path));
 const pinLabel = (path) => t(isPinned(path) ? 'recent.unpin' : 'recent.pin');
 
-/** Finds out which of the files are gone. Never asks another computer. */
+/** Finds out which of the files are gone. */
 export async function checkRecent() {
-  const paths = loadRecents().map((r) => r.path).filter((p) => !/^[\\/]{2}/.test(p));
-  if (checking || !paths.length) return;
+  const list = loadRecents();
+  if (checking || !list.length) return;
   checking = true;
-  const gone = await files.missing(paths).catch(() => null);
+  const checked = await checkMissing(list);
   checking = false;
-  if (!gone) return;
   const before = [...missing].join('|');
-  missing = new Set(paths.filter((_, i) => gone[i]).map(pathKey));
+  missing = new Set(checked.filter((r) => r.missing).map((r) => pathKey(r.path)));
   if ([...missing].join('|') !== before) paintRecent();
 }
 
@@ -56,15 +54,9 @@ function row({ path, pinned, time }, cls, size) {
 /** Pinned files, then the others by day. */
 function rowsHtml(list, limit, cls, size) {
   const others = list.filter((r) => !r.pinned);
-  let html = list.filter((r) => r.pinned).map((r) => row(r, cls, size)).join('');
-  let day;
-  for (const r of others.slice(0, limit)) {
-    if (dayOf(r.time) !== day) {
-      day = dayOf(r.time);
-      html += `<div class="rc-day">${t(`time.${day}`)}</div>`;
-    }
-    html += row(r, cls, size);
-  }
+  const html = groupRecents([...list.filter((r) => r.pinned), ...others.slice(0, limit)])
+    .map(({ id, items }) => (id === 'pinned' ? '' : `<div class="rc-day">${groupLabel(id)}</div>`) + items.map((r) => row(r, cls, size)).join(''))
+    .join('');
   return html + (others.length ? '' : `<p class="side-note">${t('recent.empty')}</p>`);
 }
 

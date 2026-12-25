@@ -33,21 +33,22 @@ test('every error code of the core has a text in both languages', () => {
 });
 
 test('commands get their arguments by name', async () => {
+  answer = () => ({ path: 'C:\\n\\b.md' });
   await drafts.discard('d1');
   await files.rename('C:\\n', 'C:\\n\\a.md', 'b');
   expect(calls.map(({ cmd, args }) => [cmd, args])).toEqual([
     ['draft_discard', { id: 'd1' }],
-    ['rename_file', { root: 'C:\\n', path: 'C:\\n\\a.md', name: 'b', updateLinks: false }],
+    ['rename_file', { root: 'C:\\n', path: 'C:\\n\\a.md', name: 'b', updateLinks: false, keep: { versions: 50, days: 30 } }],
   ]);
 });
 
 test('image bytes travel raw, with their names in ASCII headers', async () => {
   const bytes = new Uint8Array([1, 2, 3]);
-  await images.save('C:\\catatan é\\a.md', 'foto 1', bytes);
+  await images.save('C:\\catatan é\\a.md', 'gambar é', 'foto 1', bytes);
   expect(calls[0].cmd).toBe('save_image');
   expect(calls[0].args).toBe(bytes);
   const { headers } = calls[0].options;
-  expect(headers).toEqual({ 'x-document': 'C%3A%5Ccatatan%20%C3%A9%5Ca.md', 'x-name': 'foto%201' });
+  expect(headers).toEqual({ 'x-document': 'C%3A%5Ccatatan%20%C3%A9%5Ca.md', 'x-folder': 'gambar%20%C3%A9', 'x-name': 'foto%201' });
 });
 
 test('a cancelled search reports nothing more', async () => {

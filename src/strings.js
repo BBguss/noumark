@@ -73,9 +73,6 @@ export const STRINGS = {
     'time.now': 'now',
     'time.min': '{n} min',
     'time.hours': '{n} h',
-    'time.today': 'Today',
-    'time.yesterday': 'Yesterday',
-    'time.earlier': 'Earlier',
 
     'rename.title': 'Update the links to this file?',
     'rename.text': 'Links that use the old name: {links}, in files: {files}. They stop working if they are not updated.',
@@ -345,6 +342,7 @@ export const STRINGS = {
     'error.badRegex': 'This search pattern is not valid',
     'error.changed': 'Another program just changed this file; try again',
     'error.denied': 'Windows denied access to this file or folder',
+    'error.folderBusy': 'The folder could not be renamed. A file in it may be open in another program.',
     'error.draftDamaged': 'This draft can no longer be read',
     'error.exists': 'There is already a file with this name',
     'error.gone': 'The file no longer exists',
@@ -402,6 +400,11 @@ export const STRINGS = {
 
     'error.refused': 'Noumark does not open this kind of address or file',
     'error.tooLarge': 'The file is too large for Noumark',
+    'error.pdf': 'The PDF could not be written. Is it open in another program?',
+    'recents.pinned': 'Pinned',
+    'recents.today': 'Today',
+    'recents.yesterday': 'Yesterday',
+    'recents.earlier': 'Earlier',
   },
 
   id: {
@@ -467,9 +470,6 @@ export const STRINGS = {
     'time.now': 'baru saja',
     'time.min': '{n} mnt',
     'time.hours': '{n} jam',
-    'time.today': 'Hari ini',
-    'time.yesterday': 'Kemarin',
-    'time.earlier': 'Lebih lama',
 
     'rename.title': 'Perbarui tautan ke file ini?',
     'rename.text': 'Tautan yang memakai nama lama: {links}, di file: {files}. Tautan itu tidak berfungsi lagi jika tidak diperbarui.',
@@ -739,6 +739,7 @@ export const STRINGS = {
     'error.badRegex': 'Pola pencarian ini tidak valid',
     'error.changed': 'Program lain baru saja mengubah file ini; coba lagi',
     'error.denied': 'Windows menolak akses ke file atau folder ini',
+    'error.folderBusy': 'Folder tidak bisa diganti namanya. Mungkin ada file di dalamnya yang sedang dibuka program lain.',
     'error.draftDamaged': 'Draf ini tidak bisa dibaca lagi',
     'error.exists': 'Sudah ada file dengan nama ini',
     'error.gone': 'File ini sudah tidak ada',
@@ -796,6 +797,11 @@ export const STRINGS = {
 
     'error.refused': 'Noumark tidak membuka jenis alamat atau file ini',
     'error.tooLarge': 'File ini terlalu besar untuk Noumark',
+    'error.pdf': 'PDF tidak bisa ditulis. Apakah sedang dibuka di program lain?',
+    'recents.pinned': 'Disematkan',
+    'recents.today': 'Hari ini',
+    'recents.yesterday': 'Kemarin',
+    'recents.earlier': 'Lebih lama',
   },
 };
 

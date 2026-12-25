@@ -84,10 +84,11 @@ test('a missing recent file offers to find it instead of an error', async () => 
   expect(row('#recents .rc', 'a').classList.contains('pinned')).toBe(true);
 });
 
-test('files on another computer are never looked up by themselves', async () => {
-  const app = await bootApp({ prefs: { recents: [{ path: '\\\\server\\share\\x.md', time: 5 }, { path: A, time: 4 }] } });
-  await until(() => app.called('missing_files').length);
-  expect(app.called('missing_files')[0].paths).toEqual([A]);
+test('a file is not called missing when its drive gives no answer', async () => {
+  const recents = [{ path: '\\\\server\\share\\x.md', time: 5 }, { path: A, time: 4 }];
+  await bootApp({ prefs: { recents }, commands: { paths_exist: () => [null, false] } });
+  await until(() => row('#recents .rc', 'a').classList.contains('gone'));
+  expect(row('#recents .rc', 'x').classList.contains('gone')).toBe(false);
 });
 
 test('file names in the lists are text, not HTML', async () => {
@@ -154,6 +155,29 @@ test('unsaved text is written before the rename, and later text goes to the new 
   app.key('s', { ctrlKey: true });
   await until(() => app.onDisk('C:\\notes\\z.md') === 'more\n');
   expect(app.disk.has(A)).toBe(false);
+});
+
+test('a renamed folder takes its open files along', async () => {
+  const D = 'C:\\notes\\sub\\d.md';
+  const app = await bootApp({ files: { ...files, [D]: 'd\n', 'C:\\notes\\x.md': '' }, open: B, prefs: { recents: [{ path: D, pinned: true, time: 1 }] }, commands: { workspace_root: () => 'C:\\notes' } });
+  await until(() => row('#tree .t-file', 'd'));
+  row('#tree .t-file', 'd').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+  await until(() => app.state.path === D);
+  app.key('e', { ctrlKey: true });
+  app.type(app.$('#source'), 'typed\n');
+  row('#tree .t-dir', 'sub').focus();
+  app.key('F2', {}, document.activeElement);
+  expect(field().value).toBe('sub');
+  enter(app, 'v1.0');
+  await until(() => app.state.path === 'C:\\notes\\v1.0\\d.md');
+  expect(app.called('rename_file')[0]).toMatchObject({ path: 'C:\\notes\\sub', name: 'v1.0' });
+  expect(app.onDisk('C:\\notes\\v1.0\\d.md')).toBe('typed\n');
+  await until(() => document.activeElement === row('#tree .t-dir.open', 'v1.0'));
+  expect(row('#tree .t-file.active', 'd')).toBeTruthy();
+  expect(row('#recents .rc.pinned', 'd').dataset.path).toBe('C:\\notes\\v1.0\\d.md');
+  // The other tab follows as well.
+  app.key('Tab', { ctrlKey: true });
+  await until(() => app.state.path === 'C:\\notes\\v1.0\\b.md');
 });
 
 test('a name that is taken keeps the field, and Esc leaves it', async () => {
