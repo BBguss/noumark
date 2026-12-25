@@ -37,6 +37,7 @@
 | Action | Shortcut |
 |---|---|
 | Back / Forward | <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd>, or the mouse side buttons |
+| Files sidebar | <kbd>Tab</kbd> into it, then <kbd>↑</kbd> / <kbd>↓</kbd> to move, <kbd>→</kbd> / <kbd>←</kbd> to open and close folders, <kbd>Enter</kbd> to open a file |
 | Jump to a heading | <kbd>Ctrl</kbd>+<kbd>K</kbd>, then type `#` |
 
 ## Editing
@@ -46,7 +47,7 @@
 | Formatting toolbar | select text (drag, or double-click a word) |
 | Bold / italic | <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd> (with text selected, or in the source editor) |
 | Undo / redo (reading mode) | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> |
-| Edit a block's Markdown | **Edit Markdown** on the toolbar, or double-click a code block, diagram or formula |
+| Edit a block's Markdown | **Edit Markdown** on the toolbar, or double-click a code block, diagram, formula, image or HTML |
 | Save block / cancel | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>Esc</kbd> |
 | Toggle source editor | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
 | Indent | <kbd>Tab</kbd> (inserts two spaces) |

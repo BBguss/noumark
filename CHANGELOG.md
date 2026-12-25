@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Wiki links: `[[Page]]`, `[[Page#Heading]]` and `[[Page|text]]` open the page with that name anywhere in the folder.
 - Every save keeps a version of the document on your computer, for up to 30 days and 200 MB. The list of versions to go back to comes with the new screens.
 - Groundwork without a screen yet: new documents with drafts that survive a crash, Save As, tabs, recent files with dates, pins and a mark for missing ones, find and replace, search in the folder, HTML and PDF export, printing, pasting pictures and formatted text, table tools, an insert menu with a table of contents, backlinks, a link check, and renaming or recycling files.
+- **Settings → Updates** can tell you about new versions. It is off by default, asks GitHub once a day for the number of the latest release, and only shows a link.
 
 ### Changed
 
@@ -34,7 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Headings with names such as "Settings", "TOC" or "Toast" no longer break the panels of the app.
 - Links to headings work the way they do on GitHub, also for headings with `_`, `&` or emoji, and a link to a heading that doesn't exist says so.
 - Links and images that start with `/` are looked up from the repository root, and `<picture>`/`srcset` images are shown, following the light or dark theme.
-- The app can be used with the keyboard and a screen reader: the file list, the command palette, settings and find have names, roles and arrow keys, the focus is visible and returns to where it was, and closed panels are skipped. Grey and accent-coloured text is darker (lighter in dark themes) so that it is easier to read. The Windows setting for less motion is followed.
+- Better access with the keyboard and a screen reader: the file list, the command palette, settings and find have names, roles and arrow keys, the focus is visible and returns to where it was, and closed panels are skipped. Grey and accent-coloured text is darker (lighter in dark themes) so that it is easier to read. The Windows setting for less motion is followed.
 - The formatting toolbar and double-click editing also work inside HTML such as `<div align="center">` or `<details>`, in text with formulas, footnotes or comments, and on blocks of HTML. Editing a list no longer swallows the blank lines after it.
 - Typing with the preview open redraws only the parts that changed, so diagrams and images no longer flicker, and a slow preview no longer slows down typing. Files that are too large to format are shown as plain text.
 - File names in a text, such as `README.md` or `setup.py`, are no longer turned into links to web sites. `https://…`, `www.…` and mail addresses still are.

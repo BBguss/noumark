@@ -12,6 +12,7 @@ import { state } from './state.js';
 import { t, applyStrings } from './strings.js';
 import { WIDTHS, WIDTH_MIN, WIDTH_MAX, applyPalette, accentColor } from './theme.js';
 import { renderTree } from './tree.js';
+import { checkForUpdate } from './updates.js';
 import { showWelcome } from './welcome.js';
 
 export function setMode(mode) {
@@ -125,6 +126,7 @@ function applyLanguage() {
   if (state.root) renderTree();
   if (state.path) renderDoc();
   else showWelcome();
+  checkForUpdate();
 }
 
 /** The texts of the fixed page shell. */
