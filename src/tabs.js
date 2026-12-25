@@ -112,6 +112,16 @@ export function moved(from, to) {
   set(D.renamePath(docs, from, to));
 }
 
+let coming = null; // { path, end } of the file that Save as is writing
+
+/** Does `work`, which gives `path` a tab. Until then no other tab opens it. */
+export function bring(path, work) {
+  const done = work();
+  coming = { path, end: done.catch(() => {}).then(() => (coming = null)) };
+  return done;
+}
+const isComing = (path) => !!coming && D.samePath(path, coming.path);
+
 // ───────── switching ─────────
 
 const viewOf = ({ mode, scroll, stamp }) => ({ mode, scroll, stamp });
@@ -264,6 +274,7 @@ export async function closeOthers(id) {
 
 /** Opens the tab closed last, where it was. */
 export async function reopenTab() {
+  if (isComing(docs.closed[0]?.path)) await coming.end;
   const next = D.reopenClosed(docs);
   if (next === docs) return;
   const { active } = docs;
@@ -318,6 +329,7 @@ function arrive(id) {
  * the question about text that can't be saved is not in the way.
  */
 export async function openTabs(paths) {
+  if (paths.some(isComing)) await coming.end;
   const last = paths.at(-1);
   // Files from Explorer come one by one, and this may overtake the one before.
   const onItsWay = arriving && arriving.id !== docs.active && isTurn(arriving.turn) && D.docById(docs, arriving.id);

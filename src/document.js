@@ -50,7 +50,8 @@ export async function openFile(path, opts = {}) {
   let beside;
   let file;
   let before;
-  const asItWas = () => current() === before.doc && before.doc.path === before.path && before.doc.stamp === before.stamp && placeOf(path, since) === before.to;
+  const asItWas = () =>
+    current() === before.doc && before.doc.path === before.path && before.doc.stamp === before.stamp && placeOf(path, since) === before.to && tabOf(before.to)?.id === before.tab;
   do {
     const to = placeOf(path, since);
     const open = tabOf(to);
@@ -63,7 +64,7 @@ export async function openFile(path, opts = {}) {
     if (beside) await setAside();
     else if (!(await settle())) return 'unsaved';
     if (!isTurn(turn)) return 'superseded';
-    before = { doc: current(), path: state.path, stamp: state.stamp, to };
+    before = { doc: current(), path: state.path, stamp: state.stamp, to, tab: open?.id };
     try {
       file = await readFile(to);
     } catch (e) {

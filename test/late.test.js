@@ -125,6 +125,55 @@ test('Save as to a file that another program changes right away', async () => {
   expect(app.state).toMatchObject({ path: NEW, source: 'mine\n' });
 });
 
+test('Save as refuses a file that was opened while the dialog was open', async () => {
+  let choose;
+  const app = await boot({ files: { [A]: 'one\n', [NEW]: 'old\n' }, commands: { 'plugin:dialog|save': () => new Promise((r) => (choose = r)) } });
+  app.key('S', { ctrlKey: true, shiftKey: true });
+  await until(() => choose);
+  await app.emit('open-file', NEW);
+  await until(() => app.state.path === NEW);
+  choose(NEW);
+  await until(() => app.$('#toast').textContent.includes('another tab'));
+  await tick(AUTOSAVE);
+  expect(app.onDisk(NEW)).toBe('old\n');
+  expect(names()).toEqual(['a', 'new']);
+});
+
+test('a file that Save as is writing gets no second tab', async () => {
+  const ways = {
+    'Ctrl+Shift+T': (app) => app.key('T', { ctrlKey: true, shiftKey: true }),
+    'the file list': (app) => void app.openFile(NEW, { newTab: true }),
+    Explorer: (app) => void app.emit('open-file', NEW),
+  };
+  for (const [name, open] of Object.entries(ways)) {
+    const app = await boot({ files: { [A]: 'one\n', [NEW]: 'old\n' } });
+    await app.openFile(NEW, { newTab: true });
+    await app.tabs.closeTab();
+    const written = app.later('save_document', NEW);
+    app.key('S', { ctrlKey: true, shiftKey: true });
+    await app.asked(written);
+    open(app);
+    await tick(30);
+    written.give();
+    await until(() => app.$('#toast').textContent.includes('Saved as'));
+    await tick(50);
+    expect(app.tabs.allTabs().map((d) => d.path), name).toEqual([NEW]);
+    expect(app.state, name).toMatchObject({ path: NEW, source: 'one\n' });
+  }
+});
+
+test('and is opened when Save as could not write it', async () => {
+  const app = await boot({ files: { [A]: 'one\n', [NEW]: 'old\n' }, commands: { save_document: () => Promise.reject('in use') } });
+  const written = app.later('save_document', NEW);
+  app.key('S', { ctrlKey: true, shiftKey: true });
+  await app.asked(written);
+  void app.emit('open-file', NEW);
+  written.give();
+  await until(() => app.state.path === NEW);
+  expect(names()).toEqual(['a', 'new']);
+  expect(app.state.source).toBe('old\n');
+});
+
 // ───────── a drive that does not answer ─────────
 
 /** Opening a file from Explorer. */
