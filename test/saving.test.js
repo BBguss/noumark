@@ -138,6 +138,8 @@ describe('another program changes the file during an edit', () => {
     await tick(700);
     expect(app.called('save_document')).toHaveLength(saves);
     expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'theirs'));
+    const kept = () => [...app.drafts.values()].map((d) => [d.path, d.content]);
+    await until(() => JSON.stringify(kept()) === JSON.stringify([[DOC, TEXT.replace('one', 'mine') + 'more\n']]), 'the draft');
     save(app);
     await dialog(app);
     answer(app, 'mine');
