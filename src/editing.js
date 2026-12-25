@@ -2,7 +2,7 @@
 
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { scheduleSave, reloadFromDisk } from './document.js';
-import { docEl, toast } from './dom.js';
+import { docEl, setText, sourceEl, toast } from './dom.js';
 import { createFormatBar } from './format.js';
 import { dirname } from './paths.js';
 import { renderDoc } from './render.js';
@@ -90,6 +90,8 @@ export function cancelBlockEdit() {
 
 export function toggleTask(line) {
   if (refused()) return;
+  // The preview may lag behind the editor, and then the line number is wrong.
+  if (state.rendered !== state.source) return renderDoc();
   const lines = sourceLines();
   const m = lines[line]?.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/);
   if (!m) return;
@@ -97,13 +99,28 @@ export function toggleTask(line) {
   commitSource(lines.join('\n'));
 }
 
-// Every edit made from reading mode goes through here so it can be undone.
-export function commitSource(next, { flash = false } = {}) {
-  if (next === state.source) return;
-  state.undo.push(state.source);
+/** Makes `previous` the text that the next undo goes back to. */
+function remember(previous) {
+  state.undo.push(previous);
   if (state.undo.length > 200) state.undo.shift();
   state.redo = [];
+}
+
+// Everything done in the source editor, including clicks in its preview, is one
+// undo step in reading mode.
+export function beginSession() {
+  state.sessionStart = state.source;
+}
+export function endSession() {
+  if (state.source !== state.sessionStart) remember(state.sessionStart);
+}
+
+// Every edit made in the rendered document goes through here so it can be undone.
+export function commitSource(next, { flash = false } = {}) {
+  if (next === state.source) return;
+  if (state.mode === 'read') remember(state.source);
   state.source = next;
+  if (state.mode === 'edit') setText(sourceEl, next);
   scheduleSave(true);
   renderDoc({ flash });
 }

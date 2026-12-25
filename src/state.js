@@ -20,6 +20,8 @@ export const state = {
   back: [],
   fwd: [],
   mode: 'read',
+  rendered: null, // the source the page shows
+  sessionStart: null, // the source when the editor was opened
   saveTimer: null,
   saveError: null,
   paused: false, // autosave waits for a decision of the user

@@ -15,6 +15,7 @@ export function renderDoc({ flash = false } = {}) {
   fmtbar?.hide();
   const { html, toc, words } = render(state.source, { dir: dirname(state.path), root: state.docRoot, dark: isDark() });
   docEl.innerHTML = html;
+  state.rendered = state.source;
   state.toc = toc;
 
   const lines = sourceLines();
