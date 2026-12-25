@@ -17,6 +17,16 @@ hljs.registerLanguage('dockerfile', dockerfile);
 hljs.registerLanguage('nginx', nginx);
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
+// Only what is clearly an address becomes a link. Guessing from the ending
+// would turn README.md or setup.py into links to unrelated web sites.
+md.linkify.set({ fuzzyLink: false });
+md.linkify.add('www.', {
+  validate(text, pos, { re }) {
+    re.www ??= new RegExp(`^(?:(?:${re.src_domain})\\.)+${re.src_domain_root}${re.src_port}${re.src_host_terminator}${re.src_path}`, 'i');
+    return text.slice(pos).match(re.www)?.[0].length ?? 0;
+  },
+  normalize: (match) => (match.url = `http://${match.url}`),
+});
 md.use(footnote);
 md.use(texmath, { engine: katex, delimiters: 'dollars' });
 

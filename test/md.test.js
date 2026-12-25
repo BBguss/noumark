@@ -55,6 +55,13 @@ describe('HTML in a document', () => {
   });
 });
 
+test('only real addresses become links, not file names', () => {
+  const links = (md) => [...dom(md).querySelectorAll('a')].map((a) => a.getAttribute('href'));
+  expect(links('See README.md, setup.py, main.rs, run.sh, e.g. node.js or example.com.')).toEqual([]);
+  expect(links('https://a.b/x_y?z=1. www.example.com/a, me@example.com')).toEqual(['https://a.b/x_y?z=1', 'http://www.example.com/a', 'mailto:me@example.com']);
+  expect(links('awww.example.com www. www.x')).toEqual([]);
+});
+
 describe('GitHub conventions', () => {
   const slugs = (md) => render(md).toc.map((h) => h.id);
 
