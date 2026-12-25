@@ -389,18 +389,23 @@ function failed(doc, error) {
 
 /**
  * Goes on with `path` as the file of the document, after `written`, its text at
- * that time, was saved there. Call it inside whileNotSaving().
+ * that time, was saved there as `saved` (see writeTo). Call it inside
+ * whileNotSaving().
  */
-export async function adopt(doc, path, written) {
+export async function adopt(doc, path, written, saved) {
   const file = await readFile(path);
   const { text } = splitEol(file.text);
   if (doc.blockEdit) commitBlockEdit();
   clearTimeout(doc.saveTimer);
   // What was typed in the meantime is in no file yet. The one just written can
   // have other links, which only matter for lines that were not changed since.
-  const source = doc.source === written ? text : (merge3(written, doc.source, text) ?? doc.source);
+  const merged = doc.source === written ? text : merge3(written, doc.source, text);
+  const source = merged ?? doc.source;
   Object.assign(doc, { path, untitled: null, saveError: null, paused: false });
   takeOver(doc, file, source);
+  // Another program has been here already, and its text does not fit in with this
+  // one. Known is then what was written, so that the next save asks about it.
+  if (merged === null && file.stamp !== saved.stamp) Object.assign(doc, { lastWritten: splitEol(saved.text).text, stamp: saved.stamp });
   if (doc === current()) {
     if (doc.mode === 'edit') {
       setText(sourceEl, source);

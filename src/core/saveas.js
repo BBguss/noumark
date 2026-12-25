@@ -43,13 +43,17 @@ export async function askTarget({ dir, name, ext = 'md', filter = t('open.markdo
   return path ? withExtension(path, ext) : null;
 }
 
-/** Writes a file the user chose in the dialog, which asked about replacing it. */
+/**
+ * Writes a file the user chose in the dialog, which asked about replacing it.
+ * Resolves to the stamp of the file as it was written.
+ */
 export async function put(target, text, encoding = 'utf-8') {
   const existing = await invoke('read_document', { path: target }).catch(() => null);
   const save = (enc) => invoke('save_document', { path: target, text, encoding: enc, base: existing?.stamp ?? null });
   let result = await save(encoding);
   if (result.status === 'unencodable') result = await save('utf-8');
   if (result.status !== 'saved') throw new Error('changed');
+  return result.stamp;
 }
 
 /** Saves other text, such as an HTML page or a diagram as SVG. Null: cancelled. */
@@ -65,15 +69,16 @@ export async function saveText(text, target) {
  * @param {string} target
  * @param {object} doc  the fields of `state` that describe the document:
  *   { source, path, lastWritten, eols, encoding }; only `source` is needed
- * @returns {Promise<{path: string, links: number}>} how many links changed
+ * @returns {Promise<{path: string, links: number, text: string, stamp: string}>}
+ *   how many links changed, and what is in the file now
  */
 export async function writeTo(target, { source, path = null, lastWritten, eols = '\n', encoding = 'utf-8' }) {
   const { raw } = joinEol(source, lastWritten ?? source, eols);
   let text = raw;
   let links = 0;
   if (path && !samePath(dirname(path), dirname(target))) ({ source: text, links } = await files.rebaseLinks(raw, path, target));
-  await put(target, text, encoding);
-  return { path: target, links };
+  const stamp = await put(target, text, encoding);
+  return { path: target, links, text, stamp };
 }
 
 /**

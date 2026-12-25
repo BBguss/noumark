@@ -111,6 +111,20 @@ test('Save as for a document that another one has replaced on screen', async () 
   expect(app.state.source).toBe('one\n');
 });
 
+test('Save as to a file that another program changes right away', async () => {
+  const app = await boot();
+  app.key('S', { ctrlKey: true, shiftKey: true });
+  const written = app.later('save_document', NEW);
+  await app.asked(written);
+  app.disk.set(NEW, 'theirs\n');
+  app.key('e', { ctrlKey: true });
+  app.type(app.$('#source'), 'mine\n');
+  written.give();
+  await until(() => app.$('.conflict [data-choice="mine"]'), 'a question');
+  expect(app.onDisk(NEW)).toBe('theirs\n');
+  expect(app.state).toMatchObject({ path: NEW, source: 'mine\n' });
+});
+
 test('the question about a new document is about that one, whatever is on screen', async () => {
   for (const choice of ['save', 'discard']) {
     const app = await boot();

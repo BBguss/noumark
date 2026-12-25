@@ -50,8 +50,7 @@ export async function saveAs(doc = current()) {
       if (!hasTab(doc) || taken()) return false;
       const replaced = await readFile(target).catch(() => null);
       const { source } = doc;
-      await writeTo(target, doc);
-      const file = await adopt(doc, target, source);
+      const file = await adopt(doc, target, source, await writeTo(target, doc));
       // So that the text that was replaced can still be found.
       history.save(target, file.text, replaced?.text ?? null).catch(console.error);
       return true;

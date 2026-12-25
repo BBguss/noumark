@@ -35,7 +35,7 @@ test('an extension is only added when there is none that fits', () => {
 test('a new document is suggested by name and written with its line ends', async () => {
   answers['plugin:dialog|save'] = 'C:\\n\\Plan';
   answers.read_document = () => Promise.reject('not found');
-  expect(await saveAs({ source: '# Plan\ntext\n', path: null, eols: '\r\n' })).toEqual({ path: 'C:\\n\\Plan.md', links: 0 });
+  expect(await saveAs({ source: '# Plan\ntext\n', path: null, eols: '\r\n' })).toMatchObject({ path: 'C:\\n\\Plan.md', links: 0 });
   expect(calls['plugin:dialog|save'][0].options.defaultPath).toBe('Plan.md');
   expect(calls.save_document).toEqual([{ path: 'C:\\n\\Plan.md', text: '# Plan\r\ntext\r\n', encoding: 'utf-8', base: null }]);
 });
@@ -44,7 +44,7 @@ test('links follow the document to another folder', async () => {
   answers['plugin:dialog|save'] = 'C:\\other\\a.md';
   answers.rebase_links = { source: '[b](../n/b.md)', links: 1 };
   const doc = { source: '[b](b.md)', path: 'C:\\n\\a.md', lastWritten: '[b](b.md)', encoding: 'utf-16le' };
-  expect(await saveAs(doc)).toEqual({ path: 'C:\\other\\a.md', links: 1 });
+  expect(await saveAs(doc)).toMatchObject({ path: 'C:\\other\\a.md', links: 1 });
   expect(calls.save_document[0]).toMatchObject({ text: '[b](../n/b.md)', encoding: 'utf-16le' });
 });
 
