@@ -125,6 +125,88 @@ test('Save as to a file that another program changes right away', async () => {
   expect(app.state).toMatchObject({ path: NEW, source: 'mine\n' });
 });
 
+// ───────── a drive that does not answer ─────────
+
+/** Opening a file from Explorer. */
+const explorer = (app, path) => void app.emit('open-file', path);
+const C = 'C:\\notes\\c.md';
+const files3 = { [A]: 'one\n', [B]: 'other\n', [C]: 'third\n' };
+const never = (path) => {
+  let give;
+  const read = (args, disk) => (args.path !== path ? { encoding: 'utf-8', readOnly: null, root: 'C:\\notes', text: disk.get(args.path), stamp: args.path } : new Promise((r) => (give = () => r({ encoding: 'utf-8', readOnly: null, root: 'C:\\notes', text: disk.get(path), stamp: path }))));
+  return { read, answer: () => give() };
+};
+
+test('a file from Explorer that does not arrive only holds up its own tab', async () => {
+  const app = await boot({ files: files3 });
+  const read = app.later('read_document', B);
+  explorer(app, B);
+  await app.asked(read);
+  explorer(app, C);
+  await until(() => app.state.path === C);
+  expect(names()).toEqual(['a', 'b', 'c']);
+  read.give();
+  await tick(30);
+  expect(app.state.path).toBe(C);
+  await tabTo(app, B);
+  expect(app.state.source).toBe('other\n');
+  expect(JSON.parse(localStorage.getItem('noumark.recents')).map((r) => r.path)).toEqual([B, C, A]);
+});
+
+test('a tab from last time that does not arrive does not hold up a file from Explorer', async () => {
+  const slow = never(A);
+  const session = { v: 1, active: 0, docs: [A, B].map((path) => ({ path, title: '', untitled: null, draft: null, view: {} })) };
+  // The start screen shows up when it takes too long.
+  const app = await boot({ files: files3, open: undefined, prefs: { session }, commands: { read_document: slow.read } });
+  expect(names()).toEqual(['a', 'b', 'New tab']);
+  explorer(app, C);
+  await until(() => app.state.path === C);
+  expect(names()).toEqual(['a', 'b', 'c']);
+  slow.answer();
+  await tick(30);
+  expect(app.state).toMatchObject({ path: C, source: 'third\n' });
+  expect(names()).toEqual(['a', 'b', 'c']);
+});
+
+test('the file the app was started with does not hold up the others', async () => {
+  const slow = never(A);
+  const session = { v: 1, active: 0, docs: [B, C].map((path) => ({ path, title: '', untitled: null, draft: null, view: {} })) };
+  const app = await boot({ files: { ...files3, [NEW]: 'new\n' }, open: undefined, prefs: { session }, commands: { read_document: slow.read, take_pending: () => [A] } });
+  explorer(app, NEW);
+  explorer(app, NEW);
+  await until(() => app.state.path === NEW);
+  expect(names()).toEqual(['b', 'c', 'a', 'new']);
+  slow.answer();
+  await tick(30);
+  expect(app.state.path).toBe(NEW);
+  expect(app.tabs.allTabs()).toHaveLength(4);
+});
+
+test('a question about text that cannot be saved does not hold up files from Explorer', async () => {
+  const app = await boot({ files: files3, commands: { save_document: () => Promise.reject({ kind: 'busy', message: 'in use' }) } });
+  app.key('e', { ctrlKey: true });
+  app.type(app.$('#source'), 'mine\n');
+  await until(() => app.$('#save-state').dataset.state === 'error');
+  explorer(app, A);
+  explorer(app, B);
+  explorer(app, C);
+  await until(() => app.state.path === C);
+  expect(names()).toEqual(['a', 'b', 'c']);
+  expect(app.$('#ask').hidden).toBe(true);
+  await until(() => [...app.drafts.values()].some((d) => d.content === 'mine\n'), 'the draft');
+  await tabTo(app, A);
+  expect(app.state.source).toBe('mine\n');
+});
+
+test('several files that are dropped or picked do not wait for each other', async () => {
+  const app = await boot({ files: files3, open: undefined, commands: { 'plugin:dialog|open': () => [A, B, C] } });
+  const read = app.later('read_document', A);
+  app.key('o', { ctrlKey: true });
+  await until(() => app.state.path === C);
+  expect(names()).toEqual(['a', 'b', 'c']);
+  expect([read.asked, app.called('read_document').length]).toEqual([false, 1]);
+});
+
 test('the question about a new document is about that one, whatever is on screen', async () => {
   for (const choice of ['save', 'discard']) {
     const app = await boot();

@@ -4,7 +4,8 @@
 import { drafts, errorText } from './core/api.js';
 import * as D from './core/documents.js';
 import { createDraftKeeper, newDraftId, recoverable } from './core/drafts.js';
-import { fromDisk, isDirty, isSaveSlow, needsSaving, openFile, present, readFile, reloadFromDisk, setAside, settle } from './document.js';
+import { touchRecent } from './core/recents.js';
+import { fromDisk, isDirty, isSaveSlow, needsSaving, present, readFile, reloadFromDisk, setAside, settle } from './document.js';
 import { scroller, sourceEl, toast } from './dom.js';
 import { scrollToId } from './navigation.js';
 import { basename } from './paths.js';
@@ -153,8 +154,11 @@ async function load({ path, untitled, draft, view }) {
   return Object.assign(doc, { lastWritten: '', eols: kept.eol || '\n', stamp: path ? '' : null, paused: !!path });
 }
 
-/** Returns 'opened', 'failed' or 'superseded'. */
-export async function showTab(id, { hash, place } = {}) {
+/**
+ * Returns 'opened', 'failed' or 'superseded'. With `replace` the tab takes the
+ * place of a start screen.
+ */
+export async function showTab(id, { hash, place, replace = false } = {}) {
   if (id === docs.active) {
     if (hash) scrollToId(hash);
     if (place) showPlace(place);
@@ -182,9 +186,14 @@ export async function showTab(id, { hash, place } = {}) {
       return 'failed';
     }
   } while (!doc || needsSaving());
+  const start = replace && !isOpen() ? docs.active : null;
   stash();
   buffers.delete(id);
   docs = D.activate(docs, id);
+  if (start !== null) {
+    buffers.delete(start);
+    docs = D.close(docs, start);
+  }
   setCurrent(doc);
   present({ scroll: doc.scroll, hash, place });
   set(docs);
@@ -280,24 +289,65 @@ export async function settleAll() {
 
 // ───────── starting ─────────
 
-/** Adds tabs from an earlier session without showing or reading them. */
-function addQuietly(list) {
-  const fresh = list.filter((d) => !d.path || !tabOf(d.path)).map((d, i) => ({ ...d, id: docs.nextId + i }));
+const fileTab = (path) => ({ path, title: basename(path), untitled: null, draft: null, dirty: false, view: {} });
+
+/** Adds tabs without showing or reading them. A file that is open already gets no other. */
+function addQuietly(list, at = 0) {
+  const known = (d, i) => d.path && (tabOf(d.path) || list.slice(0, i).some((e) => D.samePath(e.path, d.path)));
+  const fresh = list.filter((d, i) => !known(d, i)).map((d, i) => ({ ...d, id: docs.nextId + i }));
   if (!fresh.length) return [];
-  docs = { ...docs, docs: [...fresh, ...docs.docs], recent: [...docs.recent, ...fresh.map((d) => d.id)], nextId: docs.nextId + fresh.length };
+  docs = { ...docs, docs: docs.docs.toSpliced(at, 0, ...fresh), recent: [...docs.recent, ...fresh.map((d) => d.id)], nextId: docs.nextId + fresh.length };
   return fresh;
 }
 
+let arriving = null; // { id, turn } of the last tab that openTabs() went to
+
 /**
- * Opens the files the app was started with, then brings back the tabs of the
- * last time. A file comes first on screen: nothing else may hold it up.
+ * Gives every file a tab of its own at once, and shows the last one. No file
+ * waits for another: a drive that doesn't answer only holds up its own tab, and
+ * the question about text that can't be saved is not in the way.
  */
-export async function start(pending) {
+export async function openTabs(paths) {
+  const last = paths.at(-1);
+  // Files from Explorer come one by one, and this may overtake the one before.
+  const before = (arriving && isTurn(arriving.turn) && D.docById(docs, arriving.id)) || activeTab();
+  addQuietly(paths.map(fileTab), docs.docs.indexOf(before) + 1);
+  for (const path of [before.path, ...paths.slice(0, -1)]) if (path) touchRecent(path);
+  set(docs);
+  const { id } = tabOf(last);
+  if (id === docs.active) {
+    nextTurn(); // a file asked for before stays in its tab
+    reloadFromDisk();
+    return 'opened';
+  }
+  const shown = showTab(id, { replace: true });
+  arriving = { id, turn };
+  return shown;
+}
+
+/**
+ * Opens the files the app was started with, and brings back the tabs of the
+ * last time. A file comes first on screen: nothing else may hold it up.
+ * `ready` is called when all of them have a tab, before waiting for a file.
+ */
+export async function start(pending, ready) {
+  // While the first file takes long, the window should not stay empty.
+  const slow = setTimeout(() => isOpen() || present(), 1000);
+  await restore(pending, ready).finally(() => clearTimeout(slow));
+  if (!isOpen()) return present();
+  const spare = docs.docs.find((d) => isStart(d) && d.id !== docs.active);
+  if (spare) {
+    buffers.delete(spare.id);
+    set(D.close(docs, spare.id));
+  }
+}
+
+async function restore(pending, ready) {
   const stored = store.get('session', null);
   const wanted = pending.at(-1);
   // Its unsaved text from last time has to come along.
   const unsaved = wanted && stored?.docs?.some?.((d) => d?.draft && D.samePath(d.path, wanted));
-  if (wanted && !unsaved) await openFile(wanted);
+  const shown = wanted && !unsaved && openTabs([wanted]);
 
   const list = (await drafts.list().catch(() => null)) ?? [];
   const ids = new Set(list.map((d) => d.id));
@@ -310,23 +360,19 @@ export async function start(pending) {
   const back = addQuietly([
     ...old,
     ...lost.map((d) => ({ path: d.path, title: d.title, untitled: null, draft: d.id, dirty: true, view: {} })),
-    ...pending.slice(0, -1).map((path) => ({ path, title: basename(path), untitled: null, draft: null, dirty: false, view: {} })),
+    ...pending.slice(0, -1).map(fileTab),
   ]);
   for (const d of back) if (isStart(d)) docs = D.update(docs, d.id, { untitled: D.nextUntitled(docs) });
   restored = true;
   set(docs);
   if (lost.length) toast(t('draft.recovered', { n: lost.length }));
+  ready();
 
   if (unsaved) await showTab(tabOf(wanted).id);
-  else if (!wanted) {
+  else if (wanted) await shown;
+  else {
     // A file that is gone closes its tab; then the next one gets its turn.
     let next = back.find((d) => last && d.path === last.path && d.draft === last.draft) ?? back[0];
     while (next && (await showTab(next.id)) === 'failed') next = docs.docs.find((d) => !isStart(d));
-  }
-  if (!isOpen()) return present();
-  const spare = docs.docs.find((d) => isStart(d) && d.id !== docs.active);
-  if (spare) {
-    buffers.delete(spare.id);
-    set(D.close(docs, spare.id));
   }
 }

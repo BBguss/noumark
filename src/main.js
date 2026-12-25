@@ -25,7 +25,7 @@ import { initSide, searchSide } from './sidebar.js';
 import { isOpen, setSource, state } from './state.js';
 import { t } from './strings.js';
 import { fitTabs } from './tabbar.js';
-import { closeTab, newFile, reopenTab, settleAll, start, stepTab } from './tabs.js';
+import { closeTab, newFile, openTabs, reopenTab, settleAll, start, stepTab } from './tabs.js';
 import { initNaming, refreshTree, renderTree, toggleAll, toggleDir, treeKey } from './tree.js';
 import { RELEASE_PAGE, checkForUpdate } from './updates.js';
 import { showWelcome } from './welcome.js';
@@ -310,11 +310,6 @@ document.addEventListener('contextmenu', (e) => {
 
 // ───────────────────────── boot ─────────────────────────
 
-// Files from outside, such as several chosen in Explorer, come as one event
-// each. Every one of them needs its tab, so they wait for each other.
-let opening;
-const openNext = (path) => (opening = opening.then(() => openFile(path, { newTab: true })).catch(console.error));
-
 async function init() {
   initHandles();
   applyShellStrings();
@@ -330,11 +325,12 @@ async function init() {
   initResizer($('#rz-toc'), 'tocW', -1, 160, 440);
   new ResizeObserver(() => fitWide()).observe(scroller);
   new ResizeObserver(() => fitTabs()).observe($('#tabs'));
-  let started;
-  opening = new Promise((done) => (started = done));
+  let ready;
+  const started = new Promise((done) => (ready = done));
   try {
     win.onCloseRequested(onCloseRequested);
-    await listen('open-file', (e) => openNext(e.payload));
+    // From outside. Several files chosen in Explorer come as one event each.
+    await listen('open-file', (e) => started.then(() => openTabs([e.payload])).catch(console.error));
     listen('file-changed', (e) => {
       if (e.payload !== state.path) return;
       clearTimeout(changeTimer);
@@ -352,13 +348,13 @@ async function init() {
         .then((done) => done || toast(t('open.dropOther')));
     });
 
-    await start(await invoke('take_pending'));
+    await start(await invoke('take_pending'), ready);
     checkRecent();
   } catch (e) {
     console.error(e);
     if (!isOpen()) showWelcome();
   }
-  started();
+  ready();
   checkForUpdate();
 }
 

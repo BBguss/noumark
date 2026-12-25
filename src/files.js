@@ -10,7 +10,7 @@ import { commitBlockEdit } from './editing.js';
 import { MD_RE, basename, dirname } from './paths.js';
 import { current, isOpen, state } from './state.js';
 import { t } from './strings.js';
-import { hasTab, tabName, tabOf } from './tabs.js';
+import { hasTab, openTabs, tabName, tabOf } from './tabs.js';
 
 const MARKDOWN = () => ({ name: t('open.markdown'), extensions: ['md', 'markdown', 'mdown', 'mkd'] });
 
@@ -27,8 +27,9 @@ export async function pickFile() {
 export const pickOne = (dir) => openDialog({ defaultPath: dir, filters: [MARKDOWN(), { name: t('open.all'), extensions: ['*'] }] });
 
 /** Opens one file in the tab on screen, and several in a tab each. */
-export async function openFiles(paths, opts = {}) {
-  for (const path of paths) await openFile(path, { newTab: paths.length > 1, ...opts });
+export async function openFiles(paths) {
+  if (paths.length > 1) await openTabs(paths);
+  else if (paths.length) await openFile(paths[0]);
 }
 
 /** Asks for a file and saves the document there. Resolves to whether it did. */

@@ -30,7 +30,7 @@ The core owns everything that touches the operating system. Logic that needs no 
 | Concern | How it works |
 |---|---|
 | **Single instance** | `tauri-plugin-single-instance` forwards the arguments of a second launch to the running app. The path is sent to the frontend as an `open-file` event. If the frontend isn't ready yet, the path is queued instead. |
-| **Startup queue** | Files opened while the app is still starting are kept in `AppState.pending`. The frontend calls `take_pending` once its listeners are registered. After that, paths are emitted directly. No file is lost, however early it arrives. |
+| **Startup queue** | Files opened while the app is still starting are kept in `AppState.pending`. The frontend calls `take_pending` once its listeners are registered. After that, paths are emitted directly. No file is lost, however early it arrives. In the page every one of them gets its tab at once, before any is read (`openTabs()` in `tabs.js`); only the last is shown, so a drive that doesn't answer holds up nothing else. |
 | **Window visibility** | The window is created hidden and shown from Rust when WebView2 finishes loading the page (`on_page_load`). It doesn't depend on frontend JavaScript succeeding. A watchdog thread shows it after 6 s as a last resort. |
 | **Window state** | Size, position, maximised state and the theme's background colour are saved to `%APPDATA%\<identifier>\window.json` on close. They're applied to the window *configuration before the window is created*, so the first frame already has the right size and colour, with no resize or white flash. Off-screen positions are corrected. |
 | **File I/O** | Commands that touch files are `async`, so they run on a worker thread and never block the window's message loop. |
