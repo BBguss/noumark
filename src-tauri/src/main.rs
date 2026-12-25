@@ -289,8 +289,8 @@ async fn open_path(app: AppHandle, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn reveal(app: AppHandle, path: String) -> Result<(), String> {
-    if path.contains('"') || !links::allowed(&path, &shares(&app)) {
+async fn reveal(app: AppHandle, path: String) -> Result<(), String> {
+    if !links::can_reveal(&path, &shares(&app)) {
         return Err(REFUSED.into());
     }
     explorer(&format!("/select,\"{path}\""))

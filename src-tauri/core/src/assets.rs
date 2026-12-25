@@ -53,8 +53,14 @@ pub fn image_type(b: &[u8]) -> Option<&'static str> {
 
 /// Writes the image to `folder` beside `doc` under a name that is not taken.
 /// The same image under the same name is reused. An empty `folder` means the
-/// folder of the document itself.
-pub fn save_image(doc: &Path, folder: &str, name: &str, bytes: &[u8]) -> Result<Saved, String> {
+/// folder of the document itself. `shares` is explained at [`links::allowed`].
+pub fn save_image(
+    doc: &Path,
+    folder: &str,
+    name: &str,
+    bytes: &[u8],
+    shares: &[String],
+) -> Result<Saved, String> {
     if !folder.is_empty() {
         check_file_name(folder)?;
     }
@@ -62,11 +68,12 @@ pub fn save_image(doc: &Path, folder: &str, name: &str, bytes: &[u8]) -> Result<
         return Err(error::IMAGE_TOO_LARGE.into());
     }
     let ext = image_type(bytes).ok_or(error::NOT_IMAGE)?;
-    let parent = doc
-        .parent()
-        .filter(|p| p.is_dir())
-        .ok_or(error::SAVE_FIRST)?;
+    let parent = doc.parent().ok_or(error::SAVE_FIRST)?;
     let dir = parent.join(folder);
+    links::ensure_reachable(&dir, shares)?;
+    if !parent.is_dir() {
+        return Err(error::SAVE_FIRST.into());
+    }
     fs::create_dir_all(&dir).map_err(|e| from_io(&e))?;
     let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy());
     let stem = sanitize_stem(stem.as_deref().unwrap_or(""), "image");
@@ -80,7 +87,8 @@ pub fn save_image(doc: &Path, folder: &str, name: &str, bytes: &[u8]) -> Result<
         match create_new(&path, bytes) {
             Ok(()) => return Ok(saved(parent, path, true)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                if same_content(&path, bytes) {
+                let real = links::reachable(&path, shares);
+                if real.is_some_and(|p| same_content(&p, bytes)) {
                     return Ok(saved(parent, path, false));
                 }
             }
@@ -92,7 +100,13 @@ pub fn save_image(doc: &Path, folder: &str, name: &str, bytes: &[u8]) -> Result<
 
 /// Links an image file that was dropped or picked. A file that is already
 /// below the document's folder is linked where it is, any other is copied.
-pub fn add_image(doc: &Path, folder: &str, source: &Path) -> Result<Saved, String> {
+/// The user chose `source`, so that can be anywhere.
+pub fn add_image(
+    doc: &Path,
+    folder: &str,
+    source: &Path,
+    shares: &[String],
+) -> Result<Saved, String> {
     let parent = doc.parent().ok_or(error::SAVE_FIRST)?;
     let inside = relative(parent, source).is_some_and(|r| !r.starts_with("../"));
     if inside && source.is_file() {
@@ -104,7 +118,7 @@ pub fn add_image(doc: &Path, folder: &str, source: &Path) -> Result<Saved, Strin
     }
     let bytes = fs::read(source).map_err(|e| from_io(&e))?;
     let name = source.file_name().unwrap_or_default().to_string_lossy();
-    save_image(doc, folder, &name, &bytes)
+    save_image(doc, folder, &name, &bytes, shares)
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -181,16 +195,24 @@ mod tests {
     fn names_are_unique_and_identical_images_are_reused() {
         let d = TestDir::new();
         let doc = d.file("a.md", "");
-        let one = save_image(&doc, "assets", "My shot (1).jpeg", PNG).unwrap();
+        let one = save_image(&doc, "assets", "My shot (1).jpeg", PNG, &[]).unwrap();
         assert_eq!(one.link, "assets/My-shot-%281%29.png");
         assert!(one.created);
-        let again = save_image(&doc, "assets", "My shot (1).png", PNG).unwrap();
+        let again = save_image(&doc, "assets", "My shot (1).png", PNG, &[]).unwrap();
         assert_eq!((again.path, again.created), (one.path, false));
-        let other =
-            save_image(&doc, "assets", "My shot (1).png", b"\x89PNG\r\n\x1a\nother").unwrap();
+        let other = save_image(
+            &doc,
+            "assets",
+            "My shot (1).png",
+            b"\x89PNG\r\n\x1a\nother",
+            &[],
+        )
+        .unwrap();
         assert_eq!(other.link, "assets/My-shot-%281%29-1.png");
         assert_eq!(
-            save_image(&doc, "assets", "", b"GIF89a....").unwrap().link,
+            save_image(&doc, "assets", "", b"GIF89a....", &[])
+                .unwrap()
+                .link,
             "assets/image.gif"
         );
     }
@@ -201,11 +223,14 @@ mod tests {
         let doc = d.file("docs/a.md", "");
         let far = d.file("z.png", PNG);
         let link = |r: Result<Saved, String>| r.unwrap().link;
-        assert_eq!(link(save_image(&doc, "images", "x", PNG)), "images/x.png");
-        assert_eq!(link(save_image(&doc, "", "x", PNG)), "x.png");
-        assert_eq!(link(add_image(&doc, "", &far)), "z.png");
+        assert_eq!(
+            link(save_image(&doc, "images", "x", PNG, &[])),
+            "images/x.png"
+        );
+        assert_eq!(link(save_image(&doc, "", "x", PNG, &[])), "x.png");
+        assert_eq!(link(add_image(&doc, "", &far, &[])), "z.png");
         for folder in ["..", ".", "../up", "a/b", "C:", "/tmp"] {
-            assert!(save_image(&doc, folder, "x", PNG).is_err(), "{folder}");
+            assert!(save_image(&doc, folder, "x", PNG, &[]).is_err(), "{folder}");
         }
     }
 
@@ -213,9 +238,9 @@ mod tests {
     fn rejects_what_is_not_an_image_and_unsaved_documents() {
         let d = TestDir::new();
         let doc = d.file("a.md", "");
-        assert!(save_image(&doc, "assets", "x.png", b"MZ").is_err());
+        assert!(save_image(&doc, "assets", "x.png", b"MZ", &[]).is_err());
         assert!(!d.path().join("assets").exists());
-        assert!(save_image(&d.path().join("none/a.md"), "assets", "x.png", PNG).is_err());
+        assert!(save_image(&d.path().join("none/a.md"), "assets", "x.png", PNG, &[]).is_err());
     }
 
     #[test]
@@ -224,11 +249,31 @@ mod tests {
         let doc = d.file("docs/a.md", "");
         let near = d.file("docs/img/x y.png", PNG);
         let far = d.file("elsewhere/z.png", PNG);
-        let r = add_image(&doc, "assets", &near).unwrap();
+        let r = add_image(&doc, "assets", &near, &[]).unwrap();
         assert_eq!((r.link.as_str(), r.created), ("img/x%20y.png", false));
-        let r = add_image(&doc, "assets", &far).unwrap();
+        let r = add_image(&doc, "assets", &far, &[]).unwrap();
         assert_eq!((r.link.as_str(), r.created), ("assets/z.png", true));
         assert!(far.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_image_goes_through_a_link_to_another_computer() {
+        let (d, other) = (TestDir::new(), TestDir::new());
+        let doc = d.file("docs/a.md", "");
+        let picture = d.file("z.png", PNG);
+        let opened = d.link_far("docs/far", other.path());
+        let refused = Err(error::INVALID.to_string());
+        assert_eq!(save_image(&doc, "far", "x", PNG, &[]), refused);
+        assert_eq!(add_image(&doc, "far", &picture, &[]), refused);
+        assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0);
+        let saved = save_image(&doc, "far", "x", PNG, &opened).unwrap();
+        assert_eq!((saved.link.as_str(), saved.created), ("far/x.png", true));
+
+        // Not even to compare the content.
+        d.link_far("docs/x.png", &other.path().join("x.png"));
+        let saved = save_image(&doc, "", "x", PNG, &[]).unwrap();
+        assert_eq!(saved.link, "x-1.png");
     }
 
     #[test]

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::error;
 use crate::paths::{is_markdown, percent_decode, workspace_root};
 
 /// Files that open directly in their default app: documents, data and media
@@ -152,6 +153,15 @@ fn follow(mut real: PathBuf, path: &Path, may: &mut dyn FnMut(&str) -> bool) -> 
 /// The place `path` leads to, or `None` when that may not be accessed.
 pub fn reachable(path: &Path, shares: &[String]) -> Option<PathBuf> {
     follow(PathBuf::new(), path, &mut |p| allowed(p, shares))
+}
+
+/// For everything that changes files: an error when `path` is in a place that
+/// may not be accessed.
+pub fn ensure_reachable(path: &Path, shares: &[String]) -> Result<(), String> {
+    match reachable(path, shares) {
+        Some(_) => Ok(()),
+        None => Err(error::INVALID.into()),
+    }
 }
 
 /// The network shares a document was opened from: by its path, or because a
@@ -327,6 +337,15 @@ pub fn resolve_link(from: &str, href: &str, shares: &[String]) -> Link {
 /// Whether `path` may be handed to its default app.
 pub fn can_open(path: &str, shares: &[String]) -> bool {
     reachable(Path::new(path), shares).is_some() && kind_of(path) == Kind::Open
+}
+
+/// Whether Explorer may show `path` in its folder. It opens only the folder, so
+/// `path` itself can be a link that leads elsewhere.
+pub fn can_reveal(path: &str, shares: &[String]) -> bool {
+    let p = Path::new(path);
+    !path.contains('"')
+        && allowed(path, shares)
+        && reachable(p.parent().unwrap_or(p), shares).is_some()
 }
 
 /// The MIME type of an image a document may show, or `None` if it may not.
@@ -548,6 +567,13 @@ mod tests {
         assert_eq!(opened, [r"\\evil\share"]);
         assert!(reachable(Path::new(&path("far/x.png")), &opened).is_some());
         assert_eq!(shares_of(&doc), [""; 0]);
+
+        // Only the folder is opened, not the link in it.
+        assert!(can_reveal(&path("far.png"), &[]));
+        assert!(!can_reveal(&path("far/x.png"), &[]));
+        assert!(can_reveal(&path("far/x.png"), &opened));
+        assert!(!can_reveal(&path("a\".md"), &opened));
+        assert!(!can_reveal(r"\\evil\share\x.png", &[]));
     }
 
     #[test]

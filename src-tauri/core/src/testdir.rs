@@ -27,6 +27,15 @@ impl TestDir {
         p
     }
 
+    /// Makes a symbolic link to `target`, a path on this computer that is written
+    /// like one on another. Returns the share it seems to be on.
+    #[cfg(unix)]
+    pub fn link_far(&self, rel: &str, target: &Path) -> Vec<String> {
+        let link = self.0.join(rel);
+        std::os::unix::fs::symlink(format!("/{}", target.display()), &link).unwrap();
+        crate::links::shares_of(&link)
+    }
+
     pub fn read(&self, rel: &str) -> String {
         fs::read_to_string(self.0.join(rel)).unwrap()
     }
