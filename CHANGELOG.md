@@ -54,6 +54,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - A change made by another program while you edit is no longer overwritten. Changes in different places are merged; if both changed the same lines, Noumark asks whether to keep yours, use the version on disk, or save yours as a copy.
+- What you do while a slow drive still reads or writes stays with the right document: closing or switching a tab, opening another file or renaming one no longer mixes up the texts of two files or empties one. A question about a document is about that one, also when another is on screen by then.
+- A file never loses all of its text by itself. If a tab is empty and you didn't delete the text there, Noumark asks before it saves; if you did, the text is kept in the version history first.
 - When a save fails, the status bar keeps saying so and Noumark tries again, instead of reporting "Saved". Another file only opens once your text is safe or you chose to discard it.
 - Saving keeps the file's encoding (UTF-8 with or without BOM, UTF-16, Windows-1252), every line ending, and its attributes. A crash, a full disk or a failing drive during a save no longer leaves half a file. If the new text could be written somewhere but not to the file itself, the message says where it is. Files that aren't text, or are damaged, open read-only.
 - Closing the window with `Alt+F4` or from the taskbar saves your last changes first, like the close button. If they can't be saved, the window stays open and asks.
