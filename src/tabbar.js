@@ -9,6 +9,7 @@ import { $, escapeHtml, win } from './dom.js';
 import { openHistory } from './history.js';
 import { icon } from './icons.js';
 import { onContextMenu, openMenu } from './menu.js';
+import { openExport, print } from './output.js';
 import { MD_RE, basename, dirname } from './paths.js';
 import { pinItem } from './recent.js';
 import { openSettings } from './settings.js';
@@ -138,6 +139,10 @@ function fileMenu() {
     '|',
     { icon: 'saveAs', label: t('file.saveAs'), key: 'Ctrl Shift S', off: none, run: saveAs },
     { icon: 'history', label: t('history.title'), off: !path, run: openHistory },
+    '|',
+    { icon: 'print', label: t('file.print'), off: none, run: print },
+    { icon: 'page', label: t('file.exportPdf'), off: none, run: () => openExport('pdf') },
+    { icon: 'globe', label: t('file.exportHtml'), off: none, run: () => openExport('html') },
     '|',
     { icon: 'folder', label: t('file.reveal'), off: !path, run: () => reveal(path) },
     { icon: 'settings', label: t('settings.title'), key: 'Ctrl ,', run: openSettings },

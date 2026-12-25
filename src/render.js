@@ -41,7 +41,7 @@ export function renderDoc({ flash = false } = {}) {
   state.rendered = state.source;
   state.toc = toc;
 
-  renderMermaid();
+  drawing = renderMermaid();
   buildToc();
   fitWide();
   markMissing();
@@ -119,6 +119,10 @@ function patch(html, flash) {
     if (el.querySelector('.mermaid-code') && !el.querySelector('svg') && drawings.length) el.append(drawings.shift());
   }
 }
+
+let drawing = null;
+/** Resolves when the diagrams of the document are drawn. */
+export const diagramsReady = async () => drawing;
 
 let mermaid;
 let mermaidSeq = 0;

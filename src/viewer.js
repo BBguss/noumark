@@ -1,5 +1,6 @@
 // A picture or diagram in large: zoom, move, copy and export.
 
+import './viewer.css';
 import { errorText, images } from './core/api.js';
 import { diagramCode, drawDiagram, pictureToPng, standaloneSvg, svgSize, svgToPng } from './core/diagrams.js';
 import { askTarget, saveText } from './core/saveas.js';

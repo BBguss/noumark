@@ -3,13 +3,14 @@
 
 import { escapeHtml } from '../dom.js';
 import { slugify } from '../md.js';
+import { relativePath } from '../paths.js';
 import { images } from './api.js';
 import { withExtension } from './saveas.js';
 import { splitWiki } from './wikilinks.js';
 
 // Rules of the app's style sheets that shape the document itself.
 const DOCUMENT_RULE = /\.markdown|\.hljs|\.code-|\.frontmatter|\.fm-|\.mermaid|\.math|\.eq-no|^kbd$/;
-const APP_RULE = /\.focus|\.editing|\.flash|\.lit|\.wide|\.code-copy|\.mermaid-|\.katex|#|::highlight|\[data-src\]/;
+const APP_RULE = /\.sheet|\.focus|\.editing|\.flash|\.lit|\.wide|\.code-copy|\.mermaid-|\.katex|#|::highlight|\[data-src\]/;
 
 /** The part of the loaded style sheets that a document needs, as text. */
 export function documentCss(sheets = document.styleSheets) {
@@ -35,6 +36,10 @@ html { background: var(--bg); }
 body { margin: 0; }
 .markdown { animation: none; cursor: auto; padding-bottom: 96px; }
 .markdown a { transition: none; }
+.contents { margin: 0 0 2em; padding-bottom: 1.2em; border-bottom: 1px solid var(--border); }
+.contents p { margin: 0 0 0.4em; font-weight: 600; color: var(--text); }
+.contents ul { margin: 0; padding: 0; list-style: none; }
+.contents li { margin: 0.2em 0; padding-left: calc(var(--depth) * 1.4em); }
 math { font-size: 1.1em; }
 math[display="block"] { margin: 1em 0; overflow-x: auto; }
 @page { margin: 18mm 16mm; }
@@ -96,7 +101,14 @@ function clean(doc) {
   }
 }
 
-const CSP = "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+const csp = (pictures) => `default-src 'none'; img-src data: https: http:${pictures}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`;
+
+/** The address of a file for a page in the folder `dir`. */
+function linkTo(dir, path) {
+  const near = relativePath(dir, path);
+  const parts = (near ?? path).split(/[\\/]/).map((s) => (/^[a-z]:$/i.test(s) ? s : encodeURIComponent(s)));
+  return near === null ? `file://${/^[\\/]{2}/.test(path) ? parts.slice(2).join('/') : `/${parts.join('/')}`}` : parts.join('/');
+}
 
 /**
  * @param {object} o
@@ -106,12 +118,19 @@ const CSP = "default-src 'none'; img-src data: https: http:; style-src 'unsafe-i
  * @param {string} [o.css]
  * @param {HTMLElement} [o.root]  carries the palette, reading font and sizes
  * @param {(path: string) => Promise<string>} [o.load]  reads a picture as a data: address
+ * @param {string} [o.linkFrom]  the folder of the page, if pictures stay files of their own
+ * @param {HTMLElement} [o.contents]   a list of contents to put first
+ * @param {boolean} [o.properties]     false leaves out the block of properties
  * @returns {Promise<{html: string, missing: string[]}>} the page, and the
  *   pictures that could not be put inside
  */
-export async function exportHtml({ doc, title, lang = '', css = documentCss(), root = document.documentElement, load = images.dataUri }) {
+export async function exportHtml({ doc, title, lang = '', css = documentCss(), root = document.documentElement, load = images.dataUri, linkFrom, contents, properties = true }) {
   const copy = doc.cloneNode(true);
-  const missing = await embedImages(copy, load);
+  const block = copy.querySelector('.frontmatter');
+  if (contents && block) block.after(contents);
+  else if (contents) copy.prepend(contents);
+  if (!properties) block?.remove();
+  const missing = await embedImages(copy, linkFrom ? async (path) => linkTo(linkFrom, path) : load);
   clean(copy);
   const theme = root.dataset.theme === 'dark' ? 'dark' : 'light';
   const font = document.querySelector('[data-font]')?.dataset.font ?? 'sans';
@@ -126,7 +145,7 @@ export async function exportHtml({ doc, title, lang = '', css = documentCss(), r
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta http-equiv="Content-Security-Policy" content="${csp(linkFrom ? " 'self' file:" : '')}">
 <meta name="generator" content="Noumark">
 <title>${escapeHtml(title)}</title>
 <style>

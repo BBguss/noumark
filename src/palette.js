@@ -13,6 +13,7 @@ import { openHistory } from './history.js';
 import { icon } from './icons.js';
 import { setMode, setZoom, setWidth, cycleWidth, stepWidth, cycleTheme, setPref, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { scrollToId } from './navigation.js';
+import { openExport, print } from './output.js';
 import { MD_RE, basename, dirname } from './paths.js';
 import { prefs } from './prefs.js';
 import { isMissing } from './recent.js';
@@ -31,6 +32,9 @@ const commands = () => [
   { title: t('cmd.open'), key: 'Ctrl O', icon: 'open', run: pickFile },
   { title: t('file.saveAs'), key: 'Ctrl Shift S', icon: 'saveAs', run: saveAs },
   { title: t('history.title'), icon: 'history', run: openHistory },
+  { title: t('file.print'), icon: 'print', run: print },
+  { title: t('file.exportPdf'), icon: 'page', run: () => openExport('pdf') },
+  { title: t('file.exportHtml'), icon: 'globe', run: () => openExport('html') },
   { title: t('file.rename'), icon: 'edit', run: () => state.path && startRename(state.path) },
   { title: t('file.trash'), icon: 'trash', run: () => state.path && trashFile(state.path) },
   { title: t('tab.new'), icon: 'plus', run: newTab },

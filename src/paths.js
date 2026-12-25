@@ -17,6 +17,16 @@ export function joinPath(dir, rel) {
   return unc + out.join('\\');
 }
 
+/** `path` as seen from the folder `dir`, with "/"; null if it is on another drive or share. */
+export function relativePath(dir, path) {
+  const share = (p) => /^[\\/]{2}/.test(p);
+  const [from, to] = [dir, path].map((p) => p.split(/[\\/]+/).filter(Boolean));
+  let same = 0;
+  while (same < from.length && same < to.length - 1 && from[same].toLowerCase() === to[same].toLowerCase()) same++;
+  if (share(dir) !== share(path) || same < (share(dir) ? 2 : 1)) return null;
+  return [...from.slice(same).map(() => '..'), ...to.slice(same)].join('/');
+}
+
 /** decodeURIComponent that returns the text unchanged when it isn't valid. */
 export function decodeUri(s) {
   try {

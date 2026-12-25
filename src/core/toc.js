@@ -12,17 +12,21 @@ const CLOSE = /^[ \t]*<!--[ \t]*\/toc[ \t]*-->[ \t]*$/i;
 
 const label = (text) => text.replace(/[\\[\]*_`<>]/g, '\\$&').trim();
 
+/** The headings that belong into a table of contents, down to level `max`. */
+export function listed(headings, max = 3) {
+  // A single first-level heading is the title of the document, not a part of it.
+  const titles = headings.filter((h) => h.level === 1);
+  return headings.filter((h) => h.level <= max && !(titles.length === 1 && h.level === 1));
+}
+
 /**
  * @param {{level: number, text: string, id: string}[]} headings  `toc` of render()
  * @param {object} [o]
  * @param {number} [o.max]  deepest level to list
  */
 export function tocBlock(headings, { max = 3 } = {}) {
-  // A single first-level heading is the title of the document, not a part of it.
-  const titles = headings.filter((h) => h.level === 1);
-  const listed = headings.filter((h) => h.level <= max && !(titles.length === 1 && h.level === 1));
   const levels = [];
-  const lines = listed.map((h) => {
+  const lines = listed(headings, max).map((h) => {
     while (levels.length && levels.at(-1) >= h.level) levels.pop();
     levels.push(h.level);
     return `${'  '.repeat(levels.length - 1)}- [${label(h.text)}](#${encodeURI(h.id)})`;

@@ -2,6 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import './print.css';
+import { decodeUri } from '../paths.js';
 import { diagramCode, drawDiagram } from './diagrams.js';
 import { askTarget } from './saveas.js';
 
@@ -25,9 +26,11 @@ async function loadImages(doc) {
  * @param {HTMLElement} o.doc  the rendered document
  * @param {string} o.source    its Markdown
  * @param {string} o.title     becomes the suggested name of the PDF
+ * @param {HTMLElement} [o.contents]   a list of contents to put first
+ * @param {boolean} [o.properties]     false leaves out the block of properties
  * @param {Function} [o.draw]  draws a diagram, for tests
  */
-export async function preparePrint({ doc, source, title, draw = drawDiagram }) {
+export async function preparePrint({ doc, source, title, contents, properties = true, draw = drawDiagram }) {
   const undo = [];
   const change = (target, key, value) => {
     const old = target[key];
@@ -56,6 +59,21 @@ export async function preparePrint({ doc, source, title, draw = drawDiagram }) {
     change(root.dataset, 'theme', 'light');
   }
   change(document, 'title', title);
+  const block = doc.querySelector('.frontmatter');
+  if (block && !properties) change(block.style, 'display', 'none');
+  if (contents) {
+    if (block) block.after(contents);
+    else doc.prepend(contents);
+    undo.push(() => contents.remove());
+  }
+  // The ids of the document have a prefix, and here no code follows its links.
+  for (const a of doc.querySelectorAll('a[href^="#"]')) {
+    const href = a.getAttribute('href');
+    const id = `user-content-${decodeUri(href.slice(1))}`;
+    if (!document.getElementById(id)) continue;
+    a.setAttribute('href', `#${encodeURIComponent(id)}`);
+    undo.push(() => a.setAttribute('href', href));
+  }
   for (const el of doc.querySelectorAll('details:not([open])')) change(el, 'open', true);
   for (const a of doc.querySelectorAll('a[href^="http"]')) {
     if (!a.textContent.includes(a.getAttribute('href').replace(/^https?:\/\/|\/$/g, ''))) continue;
@@ -81,21 +99,35 @@ export async function printDocument(options) {
  * Asks where, then writes the document as a PDF. Resolves to the path, or null
  * if the user cancelled. Until then the page shows its light colours; whatever
  * covers it does not get into the PDF.
+ * @param {object} o  as for writePdf, and:
+ * @param {string} [o.dir]  where the save dialog starts
+ */
+export async function exportPdf({ dir, ...options }) {
+  const path = await askTarget({ dir, name: options.title, ext: 'pdf', filter: 'PDF' });
+  if (path) await writePdf(path, options);
+  return path;
+}
+
+// The print engine numbers the pages itself. WebView2 before version 131 does
+// not know this rule and leaves the numbers out.
+const NUMBERS = " @bottom-center { content: counter(page); font: 9pt 'Segoe UI', sans-serif; color: #555; }";
+
+/**
+ * Writes the document to a place the user chose.
+ * @param {string} path
  * @param {object} o  as for preparePrint, and:
- * @param {string} [o.dir]        where the save dialog starts
  * @param {keyof PAPERS} [o.paper]
  * @param {boolean} [o.landscape]
  * @param {number} [o.margin]     in millimetres
+ * @param {boolean} [o.numbers]   page numbers
  */
-export async function exportPdf({ dir, paper = 'a4', landscape = false, margin = 18, ...options }) {
-  const path = await askTarget({ dir, name: options.title, ext: 'pdf', filter: 'PDF' });
-  if (!path) return null;
+export async function writePdf(path, { paper = 'a4', landscape = false, margin = 18, numbers = false, ...options }) {
   const [width, height] = PAPERS[paper];
   const restore = await preparePrint(options);
   // The page rule of print.css would win over the margin given to WebView2.
   const style = document.createElement('style');
   const room = (landscape ? width : height) - 2 * margin;
-  style.textContent = `@page { margin: ${margin}mm; } :root { --page-room: ${room}mm; }`;
+  style.textContent = `@page { margin: ${margin}mm;${numbers ? NUMBERS : ''} } :root { --page-room: ${room}mm; }`;
   document.head.append(style);
   try {
     await invoke('export_pdf', { path, paper: { width, height, margin, landscape } });
@@ -103,5 +135,4 @@ export async function exportPdf({ dir, paper = 'a4', landscape = false, margin =
     style.remove();
     restore();
   }
-  return path;
 }

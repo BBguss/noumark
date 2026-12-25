@@ -18,7 +18,7 @@
   }
   html, body { height: auto; overflow: visible; background: #fff; }
   #app, #body, #main, #scroller { display: block; height: auto; min-height: 0; overflow: visible; background: none; }
-  body > :not(#app), #titlebar, #progress, #sidebar, #outline, #editor-pane, #statusbar, .code-copy, .block-hint, .doc-handle { display: none !important; }
+  body > :not(#app), #titlebar, #progress, #sidebar, #outline, #versions, #hist, #editor-pane, #statusbar, .code-copy, .block-hint, .doc-handle { display: none !important; }
 
   .markdown, .editing .markdown {
     max-width: none; margin: 0; padding: 0;
@@ -41,6 +41,10 @@
   .markdown pre, .markdown pre code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
   .markdown .katex-display { overflow: visible; }
 
+  .markdown .contents { margin: 0 0 2em; padding-bottom: 1.2em; border-bottom: 1px solid #ddd; }
+  .markdown .contents p { margin: 0 0 0.4em; font-weight: 600; }
+  .markdown .contents ul { margin: 0; padding: 0; list-style: none; }
+  .markdown .contents li { margin: 0.2em 0; padding-left: calc(var(--depth) * 1.4em); break-inside: avoid; }
   .markdown a { color: inherit; }
   .markdown a[href^='http']::after { content: ' (' attr(href) ')'; font-size: 0.8em; color: var(--muted); overflow-wrap: anywhere; }
   /* Not when the text is the address already, or in a list of notes. */

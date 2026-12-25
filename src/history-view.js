@@ -1,6 +1,8 @@
 // Version history: the stored versions in place of the outline, and next to
 // them what is different between one of them and the open document.
 
+import './diff.css';
+import './history.css';
 import { errorText, history } from './core/api.js';
 import { collapse, diffRows, diffStats } from './core/diff.js';
 import { $, app, borrowFocus, escapeHtml, toast } from './dom.js';
@@ -266,7 +268,7 @@ function paintDiff({ top = false } = {}) {
   main.innerHTML =
     `<header class="hist-head"><div class="hist-title"><b>${escapeHtml(basename(path).replace(MD_RE, ''))}</b>${v ? `<span>${escapeHtml(t('history.compared', { when: label(v) }))}</span>` : ''}</div>` +
     (v ? `<div class="seg">${seg('changes', !whole)}${seg('whole', whole)}</div><button class="btn sm primary" data-do="restore"${text === null || text === source ? ' disabled' : ''}>${icon('history', 14)}${t('history.restore')}</button>` : '') +
-    `<button class="icon-btn" data-do="close" title="${escapeHtml(t('history.close'))}" aria-label="${escapeHtml(t('history.close'))}">${icon('x', 16)}</button></header>${body}`;
+    `<button class="icon-btn" data-do="close" title="${escapeHtml(t('find.close'))}" aria-label="${escapeHtml(t('find.close'))}">${icon('x', 16)}</button></header>${body}`;
   const diff = main.querySelector('.diff');
   if (diff) diff.scrollTop = scroll;
   if (focused) main.querySelector(`[data-do="${focused}"]`)?.focus();

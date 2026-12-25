@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The table of contents in a document can be brought up to date from the command palette.
 - Version history: File menu, tab menu, file menu and command palette. It lists the stored versions of a file, shows what is different from the current text, and brings one back. The text from before is kept too.
 - Ctrl+S keeps a version of its own, instead of one that is joined with the next automatic saves.
+- Print, and export as PDF or as one HTML file: File menu and command palette. The dialog has the paper, margins, page numbers, a list of contents and a small preview.
 
 ### Changed
 

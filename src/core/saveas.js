@@ -44,7 +44,7 @@ export async function askTarget({ dir, name, ext = 'md', filter = t('open.markdo
 }
 
 /** Writes a file the user chose in the dialog, which asked about replacing it. */
-async function put(target, text, encoding) {
+export async function put(target, text, encoding = 'utf-8') {
   const existing = await invoke('read_document', { path: target }).catch(() => null);
   const save = (enc) => invoke('save_document', { path: target, text, encoding: enc, base: existing?.stamp ?? null });
   let result = await save(encoding);
@@ -55,7 +55,7 @@ async function put(target, text, encoding) {
 /** Saves other text, such as an HTML page or a diagram as SVG. Null: cancelled. */
 export async function saveText(text, target) {
   const path = await askTarget(target);
-  if (path) await put(path, text, 'utf-8');
+  if (path) await put(path, text);
   return path;
 }
 
