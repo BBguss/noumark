@@ -13,6 +13,7 @@ pub mod history;
 pub mod index;
 pub mod jobs;
 pub mod links;
+pub mod search;
 pub mod walk;
 
 #[cfg(test)]
