@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openFile } from './document.js';
 import { $, scroller, toast } from './dom.js';
-import { MD_RE } from './paths.js';
+import { basename, decodeUri } from './paths.js';
 import { state } from './state.js';
 import { t } from './strings.js';
 
@@ -38,13 +38,18 @@ export function scrollToId(id, smooth = true) {
 
 export async function handleLink(href) {
   if (!href) return;
-  if (href.startsWith('#')) return scrollToId(decodeURIComponent(href.slice(1)));
-  if (/^(https?:|mailto:)/i.test(href)) return invoke('open_external', { target: href });
+  if (href.startsWith('#')) return scrollToId(decodeUri(href.slice(1)));
+  const failed = (e) => toast(t('link.failed', { error: e }));
+  if (/^(https?:|mailto:)/i.test(href)) return invoke('open_external', { target: href }).catch(failed);
   if (!state.path || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
   const [p, hash] = href.split('#');
   if (!p) return;
-  const target = await invoke('resolve_link', { from: state.path, href: p });
-  if (!target) return toast(t('link.notFound', { link: p }));
-  if (MD_RE.test(target)) openFile(target, { hash: hash && decodeURIComponent(hash) });
-  else invoke('open_external', { target }).catch((e) => toast(String(e)));
+  const { kind, path } = await invoke('resolve_link', { from: state.path, href: p });
+  if (kind === 'markdown') openFile(path, { hash: hash && decodeUri(hash) });
+  else if (kind === 'open') invoke('open_path', { path }).catch(failed);
+  else if (kind === 'reveal') {
+    // Programs, scripts, shortcuts and unknown types never start from a link.
+    await invoke('reveal', { path }).catch(failed);
+    toast(t('link.revealed', { name: basename(path) }));
+  } else toast(t(kind === 'network' ? 'link.network' : 'link.notFound', { link: decodeUri(p) }));
 }

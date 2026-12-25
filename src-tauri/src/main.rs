@@ -7,12 +7,13 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use noumark_core::links::{self, Link};
 use noumark_core::paths::{self, normalize, percent_decode};
 use noumark_core::scan::{scan, Limits, Scan};
 use noumark_core::window::{parse_hex_color, WinState};
 use tauri::utils::config::{Color, WindowConfig};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
+use tauri::{http, AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
 
 #[derive(Default)]
 struct AppState {
@@ -25,6 +26,9 @@ struct AppState {
     background: Mutex<[u8; 3]>,
     /// Number of the newest folder scan; an older one stops when it changes.
     scan: AtomicU64,
+    /// Network shares the user opened documents from. Documents may only use
+    /// these; any other network path is never accessed.
+    shares: Mutex<Vec<String>>,
 }
 
 fn file_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Option<String> {
@@ -136,8 +140,15 @@ fn set_background(state: State<AppState>, color: String) -> Result<(), String> {
 // File-system commands are async so they run on a worker thread instead of
 // blocking the main (window) thread.
 #[tauri::command]
-async fn read_file(path: String) -> Result<String, String> {
+async fn read_file(app: AppHandle, path: String) -> Result<String, String> {
     let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    if let Some(share) = links::network_share(&path) {
+        let state = app.state::<AppState>();
+        let mut shares = state.shares.lock().unwrap();
+        if !shares.contains(&share) {
+            shares.push(share);
+        }
+    }
     let text = String::from_utf8_lossy(&bytes);
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }
@@ -196,51 +207,71 @@ async fn list_markdown(app: AppHandle, root: String) -> Option<Scan> {
     })
 }
 
-#[tauri::command]
-async fn resolve_link(from: String, href: String) -> Option<String> {
-    let decoded = percent_decode(&href).replace('/', std::path::MAIN_SEPARATOR_STR);
-    let base = Path::new(&from).parent()?;
-    let p = normalize(&base.join(decoded));
-    if p.exists() {
-        return Some(p.to_string_lossy().into_owned());
-    }
-    // Wiki-style links without an extension: [[setup]] -> setup.md
-    let with_ext = p.with_extension("md");
-    with_ext
-        .exists()
-        .then(|| with_ext.to_string_lossy().into_owned())
+fn shares(app: &AppHandle) -> Vec<String> {
+    app.state::<AppState>().shares.lock().unwrap().clone()
 }
 
+#[tauri::command]
+async fn resolve_link(app: AppHandle, from: String, href: String) -> Link {
+    links::resolve_link(&from, &href, &shares(&app))
+}
+
+/// Starts Explorer, which opens files and URLs with their default app.
+fn explorer(argument: &str) -> Result<(), String> {
+    let mut cmd = std::process::Command::new("explorer");
+    // Always quoted: Explorer splits an unquoted argument at commas.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(&mut cmd, argument);
+    #[cfg(not(windows))]
+    cmd.arg(argument);
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Opens a web address, a mail address or the default-apps settings page.
 #[tauri::command]
 fn open_external(target: String) -> Result<(), String> {
-    let lower = target.to_ascii_lowercase();
-    let allowed = ["http://", "https://", "mailto:", "ms-settings:"]
-        .iter()
-        .any(|s| lower.starts_with(s))
-        || Path::new(&target).exists();
-    if !allowed {
+    if !links::is_web_url(&target) {
         return Err("refused to open this target".into());
     }
-    std::process::Command::new("explorer")
-        .arg(&target)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    explorer(&format!("\"{target}\""))
+}
+
+/// Opens a folder, or a file of a safe type, with its default app.
+#[tauri::command]
+async fn open_path(app: AppHandle, path: String) -> Result<(), String> {
+    if !links::can_open(&path, &shares(&app)) {
+        return Err("refused to open this file".into());
+    }
+    explorer(&format!("\"{path}\""))
 }
 
 #[tauri::command]
-fn reveal(path: String) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", path))
-            .spawn()
-            .map_err(|e| e.to_string())?;
+fn reveal(app: AppHandle, path: String) -> Result<(), String> {
+    if path.contains('"') || !links::allowed(&path, &shares(&app)) {
+        return Err("refused to show this file".into());
     }
-    #[cfg(not(windows))]
-    let _ = path;
-    Ok(())
+    explorer(&format!("/select,\"{path}\""))
+}
+
+/// Answers `docimg://` requests: the images a document shows. Tauri's own asset
+/// protocol isn't used because it looks at the path on disk before it applies
+/// its rules, which for a network path already contacts the other computer.
+fn doc_image(app: &AppHandle, uri: &http::Uri) -> http::Response<Vec<u8>> {
+    let path = percent_decode(uri.path().strip_prefix('/').unwrap_or_default());
+    let found = links::image_type(&path, &shares(app))
+        .filter(|_| Path::new(&path).is_absolute())
+        .and_then(|mime| Some((mime, fs::read(&path).ok()?)));
+    let (status, mime, body) = match found {
+        Some((mime, body)) => (http::StatusCode::OK, mime, body),
+        None => (http::StatusCode::NOT_FOUND, "text/plain", Vec::new()),
+    };
+    http::Response::builder()
+        .status(status)
+        .header(http::header::CONTENT_TYPE, mime)
+        .header(http::header::CACHE_CONTROL, "no-cache")
+        .header(http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(body)
+        .expect("valid response")
 }
 
 fn main() {
@@ -284,6 +315,12 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol("docimg", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(doc_image(&app, request.uri()));
+            });
+        })
         .manage(AppState {
             pending: Mutex::new((false, initial.into_iter().collect())),
             background: Mutex::new(background),
@@ -326,6 +363,7 @@ fn main() {
             list_markdown,
             resolve_link,
             open_external,
+            open_path,
             reveal
         ])
         .run(context)

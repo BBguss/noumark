@@ -35,7 +35,8 @@ The core owns everything that touches the operating system. Logic that needs no 
 | **Window state** | Size, position, maximised state and the theme's background colour are saved to `%APPDATA%\<identifier>\window.json` on close. They're applied to the window *configuration before the window is created*, so the first frame already has the right size and colour, with no resize or white flash. Off-screen positions are corrected. |
 | **File I/O** | `read_file`, `write_file`, `list_markdown`, `workspace_root` and `resolve_link` are `async` commands, so they run on a worker thread and never block the window's message loop. |
 | **Watching** | `watch_file` watches the file's *parent directory* (non-recursive) and filters by name. Editors that save by writing a temp file and renaming it are still detected. |
-| **External opening** | `open_external` and `reveal` hand URLs and paths to Explorer, with an allow-list of schemes. |
+| **Links** | `resolve_link` says what a link leads to: `markdown`, `open` (a safe document or media type, or a folder), `reveal` (anything else), `network` or `missing`. The rules are in `core/src/links.rs`. `open_path` checks them again before it hands a path to Explorer, and `open_external` only takes web and mail addresses. |
+| **Images** | Local images come from the `docimg:` scheme, which serves image types only and never touches a network path the user didn't open a document from. |
 
 ## Frontend (`src/`)
 
@@ -48,7 +49,7 @@ Plain ES modules bundled by Vite, with no UI framework, to keep startup fast and
 1. **markdown-it** parses the source with footnotes, KaTeX math (`markdown-it-texmath`) and highlight.js.
 2. A custom core rule adds `data-src="start:end"` (source line range) to every top-level block. This mapping powers block editing and change highlighting. It also gives headings stable ids for the outline, and turns `[ ]` / `[x]` into checkboxes that carry their source line.
 3. Front matter is rendered as a metadata card. Its lines are blanked rather than removed, so line numbers stay aligned with the file.
-4. The HTML is sanitised with **DOMPurify** before it reaches the DOM.
+4. The HTML is sanitised with **DOMPurify** before it reaches the DOM. Hooks rewrite local image addresses, drop inline styles, and remove `data-*` attributes that the pipeline didn't write itself, so HTML in a document can't pose as an editable block.
 
 Mermaid is imported lazily, only when a document contains a diagram.
 

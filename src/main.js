@@ -49,12 +49,18 @@ docEl.addEventListener('click', (e) => {
     });
     return;
   }
-  const a = e.target.closest('a');
-  if (a) {
-    e.preventDefault();
-    handleLink(a.getAttribute('href'));
-  }
+  followLink(e);
 });
+
+// Every link goes through handleLink, whichever button or key opens it, so the
+// page itself never navigates away.
+function followLink(e) {
+  const a = e.target.closest('a, area');
+  if (!a) return;
+  e.preventDefault();
+  handleLink(a.getAttribute('href') ?? a.getAttribute('xlink:href'));
+}
+docEl.addEventListener('auxclick', (e) => e.button === 1 && followLink(e));
 
 docEl.addEventListener('dblclick', (e) => {
   if (state.mode !== 'read' || !state.path) return;
