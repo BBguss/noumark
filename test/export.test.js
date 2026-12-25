@@ -146,3 +146,41 @@ test('printing takes the text as it is now, also from the editor', async () => {
   expect(document.title).toBe('a');
   dispatchEvent(new Event('afterprint'));
 });
+
+test('a file that is opened meanwhile does not end up under the name of the other', async () => {
+  const other = 'C:\\notes\\b.md';
+  const open = async (app, path) => {
+    await app.emit('open-file', path); // from Explorer
+    await until(() => app.state.path === path);
+  };
+  let app;
+  let decoded;
+  HTMLImageElement.prototype.decode = () => new Promise((done) => (decoded = done));
+  try {
+    app = await boot({ files: { [FILE]: TEXT, [other]: 'Other\n' }, target: 'C:\\out\\Plan.pdf' });
+    window.print = vi.fn();
+    const slow = () => Object.defineProperty(app.$('#doc img'), 'complete', { value: false });
+    await until(() => app.$('#doc img[src]'));
+    slow();
+    await choose(app, 'Print');
+    await until(() => decoded);
+    await open(app, other);
+    decoded();
+    await until(() => app.$('#toast').textContent.startsWith('Could not print: another document'));
+    expect(window.print).not.toHaveBeenCalled();
+
+    await open(app, FILE);
+    await until(() => app.$('#doc img[src]'));
+    slow();
+    decoded = null;
+    await dialog(app, 'Export as PDF');
+    app.$('[data-do="go"]').click();
+    await until(() => decoded);
+    await open(app, other);
+    decoded();
+    await until(() => app.$('#toast').textContent.startsWith('Could not export: another document'));
+    expect(app.called('export_pdf')).toHaveLength(0);
+  } finally {
+    delete HTMLImageElement.prototype.decode;
+  }
+});

@@ -14,7 +14,7 @@ import { openModal } from './modal.js';
 import { basename, dirname } from './paths.js';
 import { prefs, store } from './prefs.js';
 import { diagramsReady, renderDoc } from './render.js';
-import { isOpen, state } from './state.js';
+import { current, isOpen, state } from './state.js';
 import { t } from './strings.js';
 import { tabName } from './tabs.js';
 
@@ -24,6 +24,13 @@ const SCREEN = [250, 300]; // the part of a web page that the preview shows
 const DEFAULTS = { paper: 'a4', direction: 'portrait', margins: 'normal', numbers: true, contents: false, properties: false, embed: true };
 
 const documentTitle = () => (state.path ? basename(state.path).replace(/\.[^.]+$/, '') : suggestName(state.source, tabName(state)));
+
+/** A check for later: pictures and dialogs take time, and another file can be opened. */
+function still(doc = current()) {
+  return () => {
+    if (current() !== doc) throw new Error(t('export.changed'));
+  };
+}
 
 /** Brings the page up to date, also while it is only the preview beside the editor. */
 function prepare() {
@@ -36,9 +43,11 @@ function prepare() {
 
 export async function print() {
   if (!prepare()) return;
+  const same = still();
   try {
     await diagramsReady();
-    await printDocument({ doc: docEl, source: state.source, title: documentTitle() });
+    same();
+    await printDocument({ doc: docEl, source: state.source, title: documentTitle(), still: same });
   } catch (e) {
     toast(t('print.failed', { error: errorText(e) }));
   }
@@ -160,18 +169,18 @@ async function run() {
   const { format, paper, direction, margins, numbers, embed, ...options } = mine.options;
   const title = documentTitle();
   const dir = state.path ? dirname(state.path) : (state.root ?? undefined);
-  const { path: file, untitled } = state;
+  const same = still();
   setBusy(true);
   try {
     const target = await askTarget({ dir, name: title, ext: format, filter: format.toUpperCase() });
     if (!target) return setBusy(false);
-    // Another document can have come on screen in the meantime, from Explorer.
-    if (state.path !== file || state.untitled !== untitled) throw new Error(t('export.changed'));
+    same();
     prepare();
     await diagramsReady();
+    same();
     const parts = { doc: docEl, title, properties: options.properties, contents: options.contents ? contentsNav(state.toc, t('export.contentsTitle')) : null };
     let missing = [];
-    if (format === 'pdf') await writePdf(target, { ...parts, source: state.source, paper, landscape: direction === 'landscape', margin: MARGINS[margins], numbers });
+    if (format === 'pdf') await writePdf(target, { ...parts, source: state.source, paper, landscape: direction === 'landscape', margin: MARGINS[margins], numbers, still: same });
     else {
       const page = await exportHtml({ ...parts, css: documentCss(), linkFrom: embed ? undefined : dirname(target) });
       await put(target, page.html);

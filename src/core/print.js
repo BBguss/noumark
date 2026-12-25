@@ -29,6 +29,7 @@ async function loadImages(doc) {
  * @param {HTMLElement} [o.contents]   a list of contents to put first
  * @param {boolean} [o.properties]     false leaves out the block of properties
  * @param {Function} [o.draw]  draws a diagram, for tests
+ * @param {Function} [o.still] throws if the page shows another document by now
  */
 export async function preparePrint({ doc, source, title, contents, properties = true, draw = drawDiagram }) {
   const undo = [];
@@ -84,10 +85,11 @@ export async function preparePrint({ doc, source, title, contents, properties = 
 }
 
 /** Shows the print dialog for the open document. */
-export async function printDocument(options) {
+export async function printDocument({ still, ...options }) {
   const restore = await preparePrint(options);
   addEventListener('afterprint', restore, { once: true });
   try {
+    still?.();
     window.print();
   } catch (e) {
     restore();
@@ -121,7 +123,7 @@ const NUMBERS = " @bottom-center { content: counter(page); font: 9pt 'Segoe UI',
  * @param {number} [o.margin]     in millimetres
  * @param {boolean} [o.numbers]   page numbers
  */
-export async function writePdf(path, { paper = 'a4', landscape = false, margin = 18, numbers = false, ...options }) {
+export async function writePdf(path, { paper = 'a4', landscape = false, margin = 18, numbers = false, still, ...options }) {
   const [width, height] = PAPERS[paper];
   const restore = await preparePrint(options);
   // The page rule of print.css would win over the margin given to WebView2.
@@ -130,7 +132,9 @@ export async function writePdf(path, { paper = 'a4', landscape = false, margin =
   style.textContent = `@page { margin: ${margin}mm;${numbers ? NUMBERS : ''} } :root { --page-room: ${room}mm; }`;
   document.head.append(style);
   try {
+    still?.();
     await invoke('export_pdf', { path, paper: { width, height, margin, landscape } });
+    still?.();
   } finally {
     style.remove();
     restore();
