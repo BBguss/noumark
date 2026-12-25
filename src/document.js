@@ -304,6 +304,12 @@ async function write() {
     return failed(e);
   }
   state.saveError = null;
+  if (result.status !== 'saved' && state.blockEdit) {
+    // Another version would move the lines of that block, and a question would
+    // interrupt the typing. The next save comes when the block is closed.
+    setSaveState('editing');
+    return false;
+  }
   if (result.status === 'saved') history.save(path, source, state.lastWritten).catch(console.error);
   if (result.status === 'conflict') return resolveConflict(result.disk);
   if (result.status === 'missing') return resolveMissing();

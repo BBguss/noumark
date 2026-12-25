@@ -2,7 +2,7 @@
 
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { applyToTextarea } from './core/findreplace.js';
-import { scheduleSave, reloadFromDisk } from './document.js';
+import { isDirty, scheduleSave, reloadFromDisk } from './document.js';
 import { docEl, setText, sourceEl, toast } from './dom.js';
 import { createFormatBar } from './format.js';
 import { dirname } from './paths.js';
@@ -69,6 +69,7 @@ export function startBlockEdit(el) {
 function finishBlockEdit() {
   state.blockEdit = null;
   if (state.pendingReload) reloadFromDisk();
+  if (isDirty()) scheduleSave(true); // a save may have waited for this
 }
 
 export function commitBlockEdit() {
@@ -80,7 +81,10 @@ export function commitBlockEdit() {
     return;
   }
   const lines = sourceLines();
-  lines.splice(be.a, be.b - be.a, ...be.ta.value.split('\n'));
+  const text = be.ta.value.split('\n');
+  // Never over other lines, should they not be the ones that were opened.
+  if (lines.slice(be.a, be.b).join('\n') === be.original) lines.splice(be.a, be.b - be.a, ...text);
+  else lines.splice(be.a, 0, ...text, '');
   state.blockEdit = null;
   commitSource(lines.join('\n'), { flash: true });
   finishBlockEdit();

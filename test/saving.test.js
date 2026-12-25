@@ -146,6 +146,66 @@ describe('another program changes the file during an edit', () => {
     await until(() => app.onDisk(DOC) === TEXT.replace('one', 'mine') + 'more\n');
   });
 
+  describe('while a block is open', () => {
+    const FOUR = 'first\n\nsecond\n\nthird\n\nfourth\n';
+    const MORE = FOUR.replace('third', 'added 1\n\nadded 2\n\nthird');
+    const open = async (app, text) => {
+      const { startBlockEdit } = await import('../src/editing.js');
+      startBlockEdit([...app.$('#doc').querySelectorAll('p')].find((p) => p.textContent === text));
+      return app.$('.block-editor textarea');
+    };
+    /** Changes one block, and opens the last one before that reaches the file. */
+    const boot2 = async () => {
+      const app = await boot(FOUR);
+      const first = await open(app, 'first');
+      first.value = 'FIRST';
+      app.key('Enter', { ctrlKey: true }, first);
+      app.disk.set(DOC, MORE);
+      return { app, ta: await open(app, 'fourth') };
+    };
+
+    test('nothing is merged under it, and its text goes to the right lines', async () => {
+      const { app, ta } = await boot2();
+      await until(() => app.called('save_document').length);
+      await tick(20);
+      expect(app.$('.block-editor textarea')).toBe(ta);
+      expect(app.onDisk(DOC)).toBe(MORE);
+      ta.value = 'FOURTH';
+      app.key('Enter', { ctrlKey: true }, ta);
+      await until(() => app.onDisk(DOC) === MORE.replace('first', 'FIRST').replace('fourth', 'FOURTH'));
+      expect(app.$('#doc').textContent.replace(/\s+/g, ' ').trim()).toBe('FIRST second added 1 added 2 third FOURTH');
+    });
+
+    test('and closing it without a change goes on with the save', async () => {
+      const { app, ta } = await boot2();
+      await until(() => app.called('save_document').length);
+      app.key('Escape', {}, ta);
+      await until(() => app.onDisk(DOC) === MORE.replace('first', 'FIRST'));
+    });
+
+    test('a question waits too, and the text is safe as a draft', async () => {
+      const app = await boot(FOUR);
+      const first = await open(app, 'first');
+      first.value = 'FIRST';
+      app.key('Enter', { ctrlKey: true }, first);
+      app.disk.set(DOC, FOUR.replace('first', 'theirs'));
+      const ta = await open(app, 'fourth');
+      await until(() => [...app.drafts.values()].some((d) => d.content === FOUR.replace('first', 'FIRST')), 'the draft');
+      expect(app.$('.conflict')).toBeNull();
+      app.key('Enter', { ctrlKey: true }, ta);
+      await dialog(app);
+    });
+
+    test('its text never replaces lines that are not its own', async () => {
+      const app = await boot(FOUR);
+      const ta = await open(app, 'third');
+      ta.value = 'THIRD';
+      app.state.source = FOUR.replace('third', 'something else');
+      app.key('Enter', { ctrlKey: true }, ta);
+      expect(app.state.source).toBe(FOUR.replace('third', 'THIRD\n\nsomething else'));
+    });
+  });
+
   test('without own changes the new version is shown, and undo keeps it', async () => {
     const app = await boot();
     app.$('#doc .task').click();
