@@ -30,7 +30,12 @@ export function onScroll() {
       if (el && el.getBoundingClientRect().top - top < 120) active = h.id;
       else break;
     }
-    for (const a of $('#toc').children) a.classList.toggle('active', a.dataset.id === active);
+    for (const a of $('#toc').children) {
+      const on = a.dataset.id === active;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'location');
+      else a.removeAttribute('aria-current');
+    }
 
     if (app.classList.contains('focus')) {
       const mid = top + scroller.clientHeight * 0.42;

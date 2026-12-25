@@ -2,7 +2,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { openFile, reloadFromDisk } from './document.js';
-import { $, escapeHtml, toast } from './dom.js';
+import { $, borrowFocus, escapeHtml, toast } from './dom.js';
 import { pickFile } from './files.js';
 import { openFind } from './find.js';
 import { icon } from './icons.js';
@@ -106,17 +106,21 @@ function paletteItems(raw) {
   return items;
 }
 
+let leave;
 export function openPalette(prefix = '') {
   const p = $('#palette');
-  p.hidden = false;
   const input = $('#palette-input');
   input.value = prefix;
-  input.focus();
+  if (p.hidden) {
+    p.hidden = false;
+    leave = borrowFocus(input);
+  }
   updatePalette();
 }
 
 export function closePalette() {
   $('#palette').hidden = true;
+  leave();
 }
 
 export function updatePalette() {
@@ -127,6 +131,7 @@ export function updatePalette() {
 
 export function drawPalette() {
   const list = $('#palette-list');
+  $('#palette-input').setAttribute('aria-activedescendant', palette.items.length ? `pal-${palette.idx}` : '');
   if (!palette.items.length) {
     list.innerHTML = `<div class="pal-empty">${t('palette.empty')}</div>`;
     return;
@@ -134,7 +139,7 @@ export function drawPalette() {
   list.innerHTML = palette.items
     .map(
       (it, i) =>
-        `<div class="pal-item${i === palette.idx ? ' active' : ''}" data-i="${i}">${icon(it.icon, 16)}` +
+        `<div class="pal-item${i === palette.idx ? ' active' : ''}" id="pal-${i}" role="option" aria-selected="${i === palette.idx}" data-i="${i}">${icon(it.icon, 16)}` +
         `<span class="pal-title">${escapeHtml(it.title)}</span>` +
         `${it.sub ? `<span class="pal-sub">${escapeHtml(it.sub)}</span>` : ''}` +
         `${it.key ? `<kbd>${escapeHtml(it.key)}</kbd>` : ''}</div>`,
