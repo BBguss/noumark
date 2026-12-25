@@ -37,6 +37,17 @@ test('one file has a plain title; tabs appear from the second one on', async () 
   expect(active(app)).toBe('b');
 });
 
+test('several files opened from outside at once all get a tab, also while the app starts', async () => {
+  const read = ({ path }) => new Promise((done) => setTimeout(() => done({ encoding: 'utf-8', readOnly: null, root: 'C:\\notes', text: files[path], stamp: path }), path === A ? 60 : 20));
+  let app;
+  app = await bootApp({ files, open: A, commands: { read_document: read } });
+  app.emit('open-file', B);
+  app.emit('open-file', C);
+  await until(() => names().length === 3, 'three tabs');
+  await until(() => app.state.path === C);
+  expect(names()).toEqual(['a notes', 'b', 'a sub']);
+});
+
 test('a click in the file list opens in the same tab, Ctrl+click and the middle button in a new one', async () => {
   const app = await boot();
   click(row(B));
