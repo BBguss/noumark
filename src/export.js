@@ -42,7 +42,7 @@ function prepare() {
 }
 
 export async function print() {
-  if (!prepare()) return;
+  if (shown?.busy || !prepare()) return;
   const same = still();
   try {
     await diagramsReady();
@@ -56,7 +56,8 @@ export async function print() {
 let shown = null; // { card, close, of, busy, options }
 
 export function openExport(format) {
-  if (!prepare()) return;
+  // The page is in its print form now, and only that export can bring it back.
+  if (shown?.busy || !prepare()) return;
   shown?.close();
   // Only what is known: the choices are kept between versions of the app.
   const options = { ...DEFAULTS, ...store.get('export', {}), format };

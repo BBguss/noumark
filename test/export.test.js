@@ -1,7 +1,7 @@
 // Printing, and the export dialog.
 
 import { expect, test, vi } from 'vitest';
-import { bootApp, until } from './helpers/app.js';
+import { bootApp, tick, until } from './helpers/app.js';
 
 // jsdom doesn't know the rule for page numbers and says so at length.
 vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -123,6 +123,31 @@ test('cancelling and failing leave the dialog open', async () => {
   await until(() => app.$('#toast').textContent.startsWith('Could not export:'));
   expect(app.$('.modal')).not.toBeNull();
   expect(document.title).not.toBe('a');
+});
+
+test('while a PDF is written, no second export and no printing starts', async () => {
+  let written;
+  const app = await boot({ target: 'C:\\out\\Plan.pdf', commands: { export_pdf: () => new Promise((done) => (written = done)) } });
+  window.print = vi.fn();
+  const page = () => [app.$('#doc').innerHTML.replaceAll(' style=""', ''), document.title];
+  const before = page();
+  await dialog(app, 'Export as PDF');
+  check(app, 'contents');
+  app.$('[data-do="go"]').click();
+  await until(() => written);
+  const during = page();
+  // The title bar stays free, and with it the File menu.
+  for (const label of ['Export as PDF', 'Export as HTML', 'Print']) await choose(app, label);
+  await tick(50);
+  expect(app.$('.modal-card').getAttribute('aria-busy')).toBe('true');
+  expect(document.querySelectorAll('.modal-card')).toHaveLength(1);
+  expect(window.print).not.toHaveBeenCalled();
+  expect(page()).toEqual(during);
+  written();
+  await until(() => app.$('#toast').textContent === 'Exported: Plan.pdf');
+  expect(app.called('export_pdf')).toHaveLength(1);
+  expect(app.$('.modal')).toBeNull();
+  expect(page()).toEqual(before);
 });
 
 test('shortcuts of the app wait while the dialog is open', async () => {
