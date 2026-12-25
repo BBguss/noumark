@@ -309,13 +309,22 @@ test('a tab is gone when it is closed, also while the next one does not arrive',
   const read = app.later('read_document', B);
   const closing = app.tabs.closeTab();
   await app.asked(read);
-  expect(await closing).toBe(true);
-  expect(names()).toEqual(['New tab', 'b']);
+  await until(() => names().join() === 'New tab,b');
   expect(app.$('#app').classList.contains('welcome')).toBe(true);
   read.give();
-  await until(() => app.state.path === B);
+  expect(await closing).toBe(true);
+  expect(app.state.path).toBe(B);
   expect(app.tabs.allTabs().map((d) => d.path)).toEqual([B]);
   expect(app.state.source).toBe('other\n');
+});
+
+test('closing one tab and the others at the same moment comes to an end', async () => {
+  const app = await bootTwo();
+  const { id } = app.tabs.tabOf(A);
+  // Each of them shows the tab that the other one closes.
+  await Promise.all([app.tabs.closeTab(id), app.tabs.closeOthers(id)]);
+  expect(app.tabs.allTabs()).toHaveLength(1);
+  expect(app.tabs.activeTab().path).toBe(app.state.path);
 });
 
 test('a tab that is closed twice asks once', async () => {
