@@ -369,6 +369,7 @@ kbd {
 .code-copy:hover { background: var(--hover); color: var(--text); }
 .code-copy.done { color: #2fa36b; opacity: 1; }
 .markdown pre { margin: 0; padding: 14px 16px; overflow-x: auto; line-height: 1.6; }
+.markdown .plain { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown pre code { padding: 0; border: 0; background: none; font-size: 0.84em; }
 .markdown > pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 1.1em; }
 

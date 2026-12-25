@@ -84,6 +84,7 @@ export const STRINGS = {
     'leave.retry': 'Try again',
 
     'link.notFound': 'Link not found: {link}',
+    'doc.tooLarge': 'This file is too large to format, so it is shown as plain text.',
     'link.noHeading': 'No heading “{name}” in this document',
     'link.network': 'Not opened — this link points to another computer: {link}',
     'link.revealed': 'Shown in its folder: {name}',
@@ -299,6 +300,7 @@ export const STRINGS = {
     'leave.retry': 'Coba lagi',
 
     'link.notFound': 'Tautan tidak ditemukan: {link}',
+    'doc.tooLarge': 'File ini terlalu besar untuk diformat, jadi ditampilkan sebagai teks biasa.',
     'link.noHeading': 'Tidak ada judul “{name}” di dokumen ini',
     'link.network': 'Tidak dibuka — tautan ini menuju komputer lain: {link}',
     'link.revealed': 'Ditampilkan di foldernya: {name}',

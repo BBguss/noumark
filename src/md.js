@@ -102,16 +102,27 @@ md.core.ruler.push('noumark', (st) => {
   st.env.toc = toc;
 });
 
+// Highlighting and math take the most time, and from one render to the next
+// most blocks stay the same. Keeps what the last render used.
+let results = new Map();
+let earlier = new Map();
+function cached(key, make) {
+  const value = results.get(key) ?? earlier.get(key) ?? make();
+  results.set(key, value);
+  return value;
+}
+
 md.renderer.rules.fence = (tokens, idx) => {
   const tok = tokens[idx];
   const lang = (tok.info || '').trim().split(/\s+/)[0].toLowerCase();
   const src = tok.attrGet('data-src');
   const srcAttr = src ? ` data-src="${src}"` : '';
   if (lang === 'mermaid') {
-    return `<div class="mermaid"${srcAttr}><pre class="mermaid-code">${esc(tok.content)}</pre></div>\n`;
+    // The theme is part of the block, so that it's drawn again in the other one.
+    return `<div class="mermaid"${srcAttr} data-scheme="${place.dark ? 'dark' : 'light'}"><pre class="mermaid-code">${esc(tok.content)}</pre></div>\n`;
   }
   const body = lang && hljs.getLanguage(lang)
-    ? hljs.highlight(tok.content, { language: lang, ignoreIllegals: true }).value
+    ? cached(`${lang}\n${tok.content}`, () => hljs.highlight(tok.content, { language: lang, ignoreIllegals: true }).value)
     : esc(tok.content);
   return (
     `<div class="code-block"${srcAttr}>` +
@@ -125,7 +136,7 @@ const srcOf = (tok) => (tok.attrGet('data-src') ? ` data-src="${tok.attrGet('dat
 
 function math(tex, displayMode) {
   try {
-    return katex.renderToString(tex, { displayMode, throwOnError: false, maxSize: 50 });
+    return cached(`$${displayMode}\n${tex}`, () => katex.renderToString(tex, { displayMode, throwOnError: false, maxSize: 50 }));
   } catch (e) {
     return esc(`${tex}: ${e.message}`);
   }
@@ -258,6 +269,8 @@ export function render(source, where = {}) {
     // Blank the front matter instead of removing it so line numbers stay aligned.
     text = '\n'.repeat(lineCount) + text.slice(fm[0].length);
   }
+  earlier = results;
+  results = new Map();
   const env = {};
   const html = head + md.render(text, env);
   const clean = DOMPurify.sanitize(html, SANITIZE);

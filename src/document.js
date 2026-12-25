@@ -45,7 +45,6 @@ export async function openFile(path, opts = {}) {
   state.path = path;
   state.undo = [];
   state.redo = [];
-  state.blocks = new Set();
   state.paused = false;
   state.saveError = null;
   takeOver(doc);

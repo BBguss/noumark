@@ -15,7 +15,7 @@ import { onScroll } from './outline.js';
 import { palette, openPalette, closePalette, updatePalette, drawPalette, runPaletteItem } from './palette.js';
 import { MD_RE } from './paths.js';
 import { prefs } from './prefs.js';
-import { renderDoc, fitWide } from './render.js';
+import { renderDoc, fitWide, previewDelay } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
 import { state } from './state.js';
 import { t } from './strings.js';
@@ -86,7 +86,7 @@ sourceEl.addEventListener('input', () => {
   state.source = sourceEl.value;
   scheduleSave();
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(() => renderDoc(), 140);
+  previewTimer = setTimeout(() => renderDoc(), previewDelay());
 });
 
 sourceEl.addEventListener('keydown', (e) => {
