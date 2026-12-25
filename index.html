@@ -7,16 +7,16 @@
   </head>
   <body>
     <div id="app">
-      <header id="titlebar" data-tauri-drag-region>
+      <header id="titlebar" data-tauri-drag-region="deep">
         <div class="tb-group">
-          <div class="brand" data-tauri-drag-region><span class="brand-mark"></span></div>
+          <div class="brand"><span class="brand-mark"></span></div>
           <button class="icon-btn" id="btn-sidebar" data-icon="sidebar" title="Files (Ctrl+B)"></button>
           <button class="icon-btn" id="btn-back" data-icon="back" title="Back (Alt+←)" disabled></button>
           <button class="icon-btn" id="btn-forward" data-icon="forward" title="Forward (Alt+→)" disabled></button>
         </div>
-        <div class="tb-title" data-tauri-drag-region>
-          <span id="doc-title" data-tauri-drag-region>Noumark</span>
-          <span id="save-state" data-tauri-drag-region></span>
+        <div class="tb-title">
+          <span id="doc-title">Noumark</span>
+          <span id="save-state"></span>
         </div>
         <div class="tb-group">
           <button class="search-pill" id="btn-palette" title="Command palette (Ctrl+K)">

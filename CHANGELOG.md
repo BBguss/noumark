@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Double-clicking a word now selects it and shows the toolbar. A block's Markdown opens from the toolbar's **Edit Markdown** button, or by double-clicking a code block, diagram or formula.
 
+### Fixed
+
+- The window can be dragged, and maximized with a double-click, by any empty part of the title bar, not only by its middle.
+
 ## [0.1.0] - 2026-10-21
 
 First public release.
