@@ -45,7 +45,7 @@
 | Toggle files sidebar | <kbd>Ctrl</kbd>+<kbd>B</kbd> |
 | Toggle outline | <kbd>Ctrl</kbd>+<kbd>\\</kbd> |
 | Cycle Auto / Light / Dark | <kbd>Ctrl</kbd>+<kbd>T</kbd> |
-| Resize a side panel | drag its inner edge (double-click to reset) |
+| Resize a side panel | drag its inner edge (double-click to reset), or <kbd>Tab</kbd> to the edge, then <kbd>←</kbd> / <kbd>→</kbd>, <kbd>Home</kbd> / <kbd>End</kbd> for the smallest and largest width, <kbd>Enter</kbd> to reset |
 
 ## Navigation
 

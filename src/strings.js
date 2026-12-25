@@ -96,7 +96,9 @@ export const STRINGS = {
     'bar.minimize': 'Minimize',
     'bar.maximize': 'Maximize',
     'bar.close': 'Close',
-    'bar.resizer': 'Drag to resize · double-click to reset',
+    'bar.resizer': 'Drag or use the arrow keys to resize · double-click or press Enter to reset',
+    'bar.sidebarWidth': 'Width of the sidebar',
+    'bar.outlineWidth': 'Width of the outline',
 
     'tab.list': 'Open files',
     'tab.new': 'New tab',
@@ -622,7 +624,9 @@ export const STRINGS = {
     'bar.minimize': 'Kecilkan',
     'bar.maximize': 'Besarkan',
     'bar.close': 'Tutup',
-    'bar.resizer': 'Seret untuk mengubah lebar · klik dua kali untuk mengembalikan',
+    'bar.resizer': 'Seret atau pakai tombol panah untuk mengubah lebar · klik dua kali atau tekan Enter untuk mengembalikan',
+    'bar.sidebarWidth': 'Lebar bilah samping',
+    'bar.outlineWidth': 'Lebar kerangka',
 
     'tab.list': 'File yang terbuka',
     'tab.new': 'Tab baru',

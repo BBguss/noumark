@@ -70,7 +70,7 @@ With **Let wide tables, code & diagrams use the free space** turned on (the defa
 
 ## Panels
 
-- Drag the **inner edge** of the files sidebar (180–520 px) or the outline (160–440 px) to resize it.
+- Drag the **inner edge** of the files sidebar (180–520 px) or the outline (160–440 px) to resize it, or go to the edge with <kbd>Tab</kbd> and use the arrow keys.
 - **Double-click** the edge to restore the default width.
 - <kbd>Ctrl</kbd>+<kbd>B</kbd> and <kbd>Ctrl</kbd>+<kbd>\\</kbd> show or hide them.
 - The outline hides itself automatically when the window is narrower than 1100 px, and the sidebar when it's narrower than 760 px.

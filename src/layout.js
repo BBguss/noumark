@@ -76,6 +76,10 @@ export function applyLayout() {
   root.setProperty('--content-w', prefs.width ? `${prefs.width}px` : '100vw');
   root.setProperty('--side-w', `${prefs.sideW}px`);
   root.setProperty('--toc-w', `${prefs.tocW}px`);
+  for (const [id, key] of [['#rz-side', 'sideW'], ['#rz-toc', 'tocW']]) {
+    $(id).setAttribute('aria-valuenow', prefs[key]);
+    $(id).setAttribute('aria-valuetext', `${prefs[key]} px`);
+  }
   $('#st-zoom').textContent = prefs.zoom === 100 ? '' : `${prefs.zoom}%`;
   $('#st-width').innerHTML = `${icon('width', 13)}${widthLabel()}`;
   requestAnimationFrame(fitWide);
@@ -158,7 +162,23 @@ export function applyShellStrings() {
   if (!state.root) $('#root-name').textContent = t('files.none');
 }
 
+/**
+ * The edge of a side panel: drag it, or move it with the arrow keys.
+ * @param {1 | -1} dir  1 if the panel is on the left of its edge
+ */
 export function initResizer(el, key, dir, min, max) {
+  const clamp = (w) => Math.round(Math.min(max, Math.max(min, w)));
+  const reset = () => setPref(key, DEFAULTS[key]);
+  el.setAttribute('aria-valuemin', min);
+  el.setAttribute('aria-valuemax', max);
+  el.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const to = { ArrowLeft: prefs[key] - 10 * dir, ArrowRight: prefs[key] + 10 * dir, Home: min, End: max }[e.key];
+    if (to !== undefined) setPref(key, clamp(to));
+    else if (e.key === 'Enter') reset();
+    else return;
+    e.preventDefault();
+  });
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -167,7 +187,7 @@ export function initResizer(el, key, dir, min, max) {
     const w0 = prefs[key];
     app.classList.add('resizing');
     const move = (ev) => {
-      prefs[key] = Math.round(Math.min(max, Math.max(min, w0 + (ev.clientX - x0) * dir)));
+      prefs[key] = clamp(w0 + (ev.clientX - x0) * dir);
       document.documentElement.style.setProperty(key === 'sideW' ? '--side-w' : '--toc-w', `${prefs[key]}px`);
     };
     const up = () => {
@@ -175,14 +195,13 @@ export function initResizer(el, key, dir, min, max) {
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
       app.classList.remove('resizing');
-      savePref(key, prefs[key]);
-      fitWide();
+      setPref(key, prefs[key]);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
   });
-  el.addEventListener('dblclick', () => setPref(key, DEFAULTS[key]));
+  el.addEventListener('dblclick', reset);
 }
 
 export function toggleFocus() {

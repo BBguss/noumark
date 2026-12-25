@@ -205,7 +205,7 @@ Open **Settings** with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the sliders button in the
 - the reading font, text size and line height,
 - the content width, and whether wide tables and code may use the free space beside the text.
 
-Drag the inner edge of the sidebar or outline to resize it, and double-click the edge to reset it.
+Drag the inner edge of the sidebar or outline to resize it, and double-click the edge to reset it. With the keyboard, go to the edge with <kbd>Tab</kbd> and use the arrow keys; <kbd>Enter</kbd> resets it.
 
 These are on the page **Look**. The page **Editing** has spelling, the folder for pasted pictures, and how many versions are kept. The page **General** has:
 

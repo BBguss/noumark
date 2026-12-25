@@ -67,7 +67,7 @@ test('every control has a name', async () => {
     const text = (el.closest('label') ?? el).textContent.replace(/[\uE000-\uF8FF\s]/g, '');
     return el.getAttribute('aria-label') || (el.matches('input, textarea') && !el.closest('label') ? '' : text) || el.title;
   };
-  const nameless = [...document.querySelectorAll('button:not([hidden]), input, textarea, a[href], [role="tree"], [role="listbox"], [role="dialog"], [role="toolbar"]')].filter((el) => !nameOf(el)).map((el) => el.outerHTML);
+  const nameless = [...document.querySelectorAll('button:not([hidden]), input, textarea, a[href], [role="tree"], [role="listbox"], [role="dialog"], [role="toolbar"], [role="separator"][tabindex]')].filter((el) => !nameOf(el)).map((el) => el.outerHTML);
   expect(nameless).toEqual([]);
   // The window buttons show characters of an icon font.
   expect(app.$('#win-close').getAttribute('aria-label')).toBe('Tutup');
@@ -147,6 +147,52 @@ test('the document has the focus, so the arrow keys scroll it', async () => {
   expect(document.activeElement).toBe(app.$('#scroller'));
 });
 
+test('the side panels can be resized with the keyboard', async () => {
+  const app = await boot({ prefs: { sideW: 300 } });
+  const [side, toc] = [app.$('#rz-side'), app.$('#rz-toc')];
+  const width = (name) => document.documentElement.style.getPropertyValue(name);
+  const now = (el) => ['valuenow', 'valuemin', 'valuemax', 'valuetext'].map((a) => el.getAttribute(`aria-${a}`));
+  for (const el of [side, toc]) {
+    expect([el.getAttribute('role'), el.getAttribute('aria-orientation'), el.tabIndex]).toEqual(['separator', 'vertical', 0]);
+    expect(document.getElementById(el.getAttribute('aria-controls')).contains(el)).toBe(true);
+  }
+  expect(now(side)).toEqual(['300', '180', '520', '300 px']);
+  expect(now(toc)).toEqual(['232', '160', '440', '232 px']);
+
+  side.focus();
+  press(app, 'ArrowRight');
+  expect([width('--side-w'), now(side)[0], localStorage.getItem('noumark.sideW')]).toEqual(['310px', '310', '310']);
+  press(app, 'ArrowLeft');
+  press(app, 'ArrowLeft');
+  expect(now(side)[3]).toBe('290 px');
+  press(app, 'End');
+  press(app, 'ArrowRight');
+  expect(now(side)[0]).toBe('520');
+  press(app, 'Home');
+  expect(width('--side-w')).toBe('180px');
+  press(app, 'Enter'); // like a double-click
+  expect(now(side)[0]).toBe('264');
+  expect(document.activeElement).toBe(side);
+
+  // The outline is on the right: its edge goes the other way.
+  toc.focus();
+  press(app, 'ArrowLeft');
+  expect(width('--toc-w')).toBe('242px');
+  press(app, 'ArrowRight', { altKey: true }); // "forward", not a size
+  expect(now(toc)[0]).toBe('242');
+});
+
+test('dragging the edge of a side panel tells its width too', async () => {
+  const app = await boot();
+  const el = app.$('#rz-side');
+  el.setPointerCapture = () => {};
+  const at = (type, clientX) => el.dispatchEvent(new MouseEvent(type, { clientX, bubbles: true, cancelable: true }));
+  at('pointerdown', 264);
+  at('pointermove', 330);
+  at('pointerup', 330);
+  expect([el.getAttribute('aria-valuenow'), localStorage.getItem('noumark.sideW')]).toEqual(['330', '330']);
+});
+
 test('a task can be ticked with the keyboard, again and again', async () => {
   const app = await boot();
   const task = () => app.$('#doc').querySelectorAll('.task')[1];
@@ -171,6 +217,7 @@ describe('styles', () => {
     app.key('\\', { ctrlKey: true });
     app.key('e', { ctrlKey: true });
     expect([shows(app.$('#side-filter')), shows(app.$('#toc')), shows(app.$('#source'))]).toEqual([false, false, true]);
+    expect([shows(app.$('#rz-side')), shows(app.$('#rz-toc'))]).toEqual([false, false]);
     app.key(',', { ctrlKey: true });
     await until(() => app.$('[data-check="sidebar"]'));
     expect(shows(app.$('[data-check="sidebar"]'))).toBe(true);
