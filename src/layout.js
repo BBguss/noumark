@@ -24,6 +24,7 @@ export function setMode(mode) {
   if (mode === 'edit') {
     sourceEl.value = state.source;
     sourceEl.focus();
+    if (state.readOnly) toast(t(`readonly.${state.readOnly}`));
   } else {
     renderDoc();
   }

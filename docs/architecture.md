@@ -33,7 +33,8 @@ The core owns everything that touches the operating system. Logic that needs no 
 | **Startup queue** | Files opened while the app is still starting are kept in `AppState.pending`. The frontend calls `take_pending` once its listeners are registered. After that, paths are emitted directly. No file is lost, however early it arrives. |
 | **Window visibility** | The window is created hidden and shown from Rust when WebView2 finishes loading the page (`on_page_load`). It doesn't depend on frontend JavaScript succeeding. A watchdog thread shows it after 6 s as a last resort. |
 | **Window state** | Size, position, maximised state and the theme's background colour are saved to `%APPDATA%\<identifier>\window.json` on close. They're applied to the window *configuration before the window is created*, so the first frame already has the right size and colour, with no resize or white flash. Off-screen positions are corrected. |
-| **File I/O** | `read_file`, `write_file`, `list_markdown`, `workspace_root` and `resolve_link` are `async` commands, so they run on a worker thread and never block the window's message loop. |
+| **File I/O** | Commands that touch files are `async`, so they run on a worker thread and never block the window's message loop. |
+| **Reading and saving** | `read_document` returns the text with its encoding, a *stamp* of the exact content, and whether the file is read-only (the attribute, or because it can't be decoded without loss). `save_document` takes the stamp the edit is based on. If the file has changed since, it writes nothing and returns `conflict` with the version on disk; a deleted file gives `missing`. The new content goes to a temporary file that then replaces the old one with `ReplaceFileW`, which keeps attributes and permissions. See `core/src/document.rs` and `text.rs`. |
 | **Watching** | `watch_file` watches the file's *parent directory* (non-recursive) and filters by name. Editors that save by writing a temp file and renaming it are still detected. |
 | **Links** | `resolve_link` says what a link leads to: `markdown`, `open` (a safe document or media type, or a folder), `reveal` (anything else), `network` or `missing`. The rules are in `core/src/links.rs`. `open_path` checks them again before it hands a path to Explorer, and `open_external` only takes web and mail addresses. |
 | **Images** | Local images come from the `docimg:` scheme, which serves image types only and never touches a network path the user didn't open a document from. |
@@ -61,6 +62,7 @@ Mermaid is imported lazily, only when a document contains a diagram.
 |---|---|
 | `state.js`, `prefs.js` | The open document's state; preferences and recent files |
 | `document.js`, `files.js` | Opening, saving, reloading; the open dialog and recent files |
+| `lines.js`, `dialog.js` | Comparing and merging text, line endings; asking the user a question |
 | `render.js`, `outline.js` | Putting the document on screen; outline, progress, focus mode |
 | `editing.js`, `format.js`, `srcmap.js` | Block editor, tasks, undo; the formatting toolbar; mapping rendered text back to source |
 | `layout.js`, `settings.js` | Modes, theme, zoom and widths; the settings panel |
@@ -70,8 +72,8 @@ Mermaid is imported lazily, only when a document contains a diagram.
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.
 - **Block editing** replaces one rendered block with a textarea that holds `lines[start:end]`. When you commit, it splices the edited lines back into the source, saves and re-renders.
-- **Saving** is debounced (600 ms in the source editor, immediate for block edits and checkboxes) and restores the file's original CRLF/LF line endings.
-- **Live reload** compares the file on disk with the in-memory source. It defers while a save or block edit is pending, so an external change never clobbers your typing. Blocks whose text changed get a `flash` class.
+- **Saving** is debounced (600 ms in the source editor, immediate for block edits and checkboxes). Every line keeps its own line ending. `document.js` runs one save at a time. On a `conflict` it merges both sets of changes line by line (`merge3` in `lines.js`); if they touch the same or neighbouring lines, it asks. When a save fails, the text stays in memory, the title bar says so, and saving is tried again.
+- **Live reload** compares the file on disk with the version last read or written. With unsaved edits, the next save merges the two. Undo steps are carried over to the new version. Blocks whose text changed get a `flash` class.
 - **Layout.** CSS grid with `--side-w`, `--content-w` and `--toc-w` custom properties. `fitWide()` measures tables, code blocks and diagrams that overflow the text column and widens them, centred on the column, up to the visible width. It runs again on resize through a `ResizeObserver`.
 
 ### `theme.js` and `style.css`: theming

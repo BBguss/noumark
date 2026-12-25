@@ -7,9 +7,11 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use noumark_core::document::{self, Document, Outcome};
 use noumark_core::links::{self, Link};
 use noumark_core::paths::{self, normalize, percent_decode};
 use noumark_core::scan::{scan, Limits, Scan};
+use noumark_core::text::Encoding;
 use noumark_core::window::{parse_hex_color, WinState};
 use tauri::utils::config::{Color, WindowConfig};
 use tauri::webview::PageLoadEvent;
@@ -140,8 +142,8 @@ fn set_background(state: State<AppState>, color: String) -> Result<(), String> {
 // File-system commands are async so they run on a worker thread instead of
 // blocking the main (window) thread.
 #[tauri::command]
-async fn read_file(app: AppHandle, path: String) -> Result<String, String> {
-    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+async fn read_document(app: AppHandle, path: String) -> Result<Document, String> {
+    let doc = document::read(Path::new(&path)).map_err(|e| e.to_string())?;
     if let Some(share) = links::network_share(&path) {
         let state = app.state::<AppState>();
         let mut shares = state.shares.lock().unwrap();
@@ -149,13 +151,29 @@ async fn read_file(app: AppHandle, path: String) -> Result<String, String> {
             shares.push(share);
         }
     }
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+    Ok(doc)
 }
 
+/// Saves a document, unless the file is no longer the version `base`.
 #[tauri::command]
-async fn write_file(path: String, content: String) -> Result<(), String> {
-    fs::write(&path, content).map_err(|e| e.to_string())
+async fn save_document(
+    path: String,
+    text: String,
+    encoding: Encoding,
+    base: Option<String>,
+) -> Result<Outcome, String> {
+    document::save(Path::new(&path), &text, encoding, base.as_deref()).map_err(|e| e.to_string())
+}
+
+/// Saves the text next to the document under a new name, and returns its path.
+#[tauri::command]
+async fn save_copy(
+    path: String,
+    text: String,
+    encoding: Encoding,
+    label: String,
+) -> Result<PathBuf, String> {
+    document::save_copy(Path::new(&path), &text, encoding, &label).map_err(|e| e.to_string())
 }
 
 /// Watches the parent directory (not the file) so atomic-rename saves from
@@ -356,8 +374,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             take_pending,
             set_background,
-            read_file,
-            write_file,
+            read_document,
+            save_document,
+            save_copy,
             watch_file,
             workspace_root,
             list_markdown,

@@ -1,0 +1,198 @@
+import { describe, expect, test } from 'vitest';
+import { bootApp, tick, until } from './helpers/app.js';
+
+const DOC = 'C:\\notes\\a.md';
+const OTHER = 'C:\\notes\\b.md';
+const TEXT = 'one\n\n- [ ] task\n\nlast\n';
+
+const boot = (text = TEXT, o = {}) => bootApp({ files: { [DOC]: text, [OTHER]: '# B\n' }, open: DOC, ...o });
+const edit = (app, value) => {
+  if (app.state.mode !== 'edit') app.key('e', { ctrlKey: true });
+  app.type(app.$('#source'), value);
+};
+const save = (app) => app.key('s', { ctrlKey: true });
+const saveState = (app) => app.$('#save-state').dataset.state;
+const question = (app) => until(() => !app.$('#ask').hidden, 'a question');
+const answer = (app, id) => app.$(`#ask [data-choice="${id}"]`).click();
+
+describe('a file keeps its format', () => {
+  test('mixed line endings and encoding', async () => {
+    const app = await boot({ text: 'one\r\ntwo\nthree\r\n', encoding: 'utf-16le' });
+    edit(app, 'one\n2\nthree\n');
+    save(app);
+    await until(() => saveState(app) === 'saved');
+    expect(app.disk.get(DOC)).toEqual({ text: 'one\r\n2\nthree\r\n', encoding: 'utf-16le' });
+  });
+
+  test('a character the encoding does not have: convert only after asking', async () => {
+    const app = await boot({ text: 'caf\u00e9\n', encoding: 'windows-1252' });
+    edit(app, 'caf\u00e9 →\n');
+    save(app);
+    await question(app);
+    expect(app.$('#ask-title').textContent).toContain('→');
+    expect(app.onDisk(DOC)).toBe('caf\u00e9\n');
+    answer(app, 'convert');
+    await until(() => saveState(app) === 'saved');
+    expect(app.disk.get(DOC)).toEqual({ text: 'caf\u00e9 →\n', encoding: 'utf-8' });
+  });
+
+  test('a file that cannot be decoded is never written', async () => {
+    const app = await boot({ text: '- [ ] \ufffd\n', readOnly: 'undecodable' });
+    expect(saveState(app)).toBe('readonly');
+    app.$('#doc .task').click();
+    app.key('e', { ctrlKey: true });
+    expect(app.$('#source').readOnly).toBe(true);
+    save(app);
+    await tick(20);
+    expect(app.called('save_document')).toEqual([]);
+    expect(app.$('#toast').textContent).toContain("can't be edited");
+  });
+});
+
+describe('another program changes the file during an edit', () => {
+  test('changes in different places are merged', async () => {
+    const app = await boot();
+    edit(app, TEXT.replace('one', 'ONE'));
+    app.disk.set(DOC, TEXT.replace('last', 'theirs'));
+    save(app);
+    await until(() => saveState(app) === 'saved');
+    expect(app.onDisk(DOC)).toBe('ONE\n\n- [ ] task\n\ntheirs\n');
+    expect(app.$('#source').value).toBe(app.onDisk(DOC));
+    expect(app.$('#doc').textContent).toContain('theirs');
+  });
+
+  const conflict = async () => {
+    const app = await boot();
+    edit(app, TEXT.replace('one', 'mine'));
+    app.disk.set(DOC, TEXT.replace('one', 'theirs'));
+    save(app);
+    await question(app);
+    expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'theirs'));
+    return app;
+  };
+
+  test('same lines: keep mine', async () => {
+    const app = await conflict();
+    answer(app, 'mine');
+    await until(() => saveState(app) === 'saved');
+    expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'mine'));
+  });
+
+  test('same lines: use the version on disk, and undo brings mine back', async () => {
+    const app = await conflict();
+    answer(app, 'disk');
+    await until(() => app.state.source.startsWith('theirs'));
+    expect(app.$('#source').value).toBe(TEXT.replace('one', 'theirs'));
+    app.key('e', { ctrlKey: true });
+    app.key('z', { ctrlKey: true });
+    await until(() => app.onDisk(DOC).startsWith('mine'));
+  });
+
+  test('same lines: save mine as a copy', async () => {
+    const app = await conflict();
+    answer(app, 'copy');
+    await until(() => app.state.source.startsWith('theirs'));
+    expect(app.onDisk('C:\\notes\\a (my version).md')).toBe(TEXT.replace('one', 'mine'));
+    expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'theirs'));
+  });
+
+  test('same lines: decide later keeps the text and stops autosave', async () => {
+    const app = await conflict();
+    app.key('Enter');
+    expect(app.$('#ask').hidden).toBe(false);
+    app.key('Escape');
+    await until(() => saveState(app) === 'paused');
+    const saves = app.called('save_document').length;
+    app.type(app.$('#source'), app.$('#source').value + 'more\n');
+    await tick(700);
+    expect(app.called('save_document')).toHaveLength(saves);
+    expect(app.onDisk(DOC)).toBe(TEXT.replace('one', 'theirs'));
+    save(app);
+    await question(app);
+    answer(app, 'mine');
+    await until(() => app.onDisk(DOC) === TEXT.replace('one', 'mine') + 'more\n');
+  });
+
+  test('without own changes the new version is shown, and undo keeps it', async () => {
+    const app = await boot();
+    app.$('#doc .task').click();
+    await until(() => app.onDisk(DOC).includes('[x]'));
+    app.disk.set(DOC, app.onDisk(DOC).replace('last', 'theirs'));
+    await app.emit('file-changed', DOC);
+    await until(() => app.$('#doc').textContent.includes('theirs'));
+    app.key('z', { ctrlKey: true });
+    await until(() => app.onDisk(DOC).includes('[ ]'));
+    expect(app.onDisk(DOC)).toContain('theirs');
+  });
+
+  test('a deleted file comes back only on request', async () => {
+    const app = await boot();
+    edit(app, 'new\n');
+    app.disk.delete(DOC);
+    save(app);
+    await question(app);
+    expect(app.disk.has(DOC)).toBe(false);
+    answer(app, 'again');
+    await until(() => app.disk.has(DOC));
+    expect(app.onDisk(DOC)).toBe('new\n');
+  });
+});
+
+describe('a save that fails', () => {
+  const locked = async () => {
+    let broken = true;
+    const app = await boot(TEXT, {
+      commands: {
+        save_document({ path, text }, disk) {
+          if (broken) throw 'access denied';
+          disk.set(path, text);
+          return { status: 'saved', stamp: 'x' };
+        },
+      },
+    });
+    edit(app, 'mine\n');
+    save(app);
+    await until(() => saveState(app) === 'error');
+    return { app, repair: () => (broken = false) };
+  };
+
+  test('stays visible, and Ctrl+S does not claim otherwise', async () => {
+    const { app } = await locked();
+    expect(app.$('#toast').textContent).toContain('access denied');
+    save(app);
+    await tick(30);
+    expect(saveState(app)).toBe('error');
+  });
+
+  test('does not lose the text when another file is opened', async () => {
+    const { app, repair } = await locked();
+    await until(() => app.$(`.t-file[data-path="${CSS.escape(OTHER)}"]`));
+    app.$(`.t-file[data-path="${CSS.escape(OTHER)}"]`).click();
+    await question(app);
+    app.key('Escape');
+    await until(() => app.$('#ask').hidden);
+    expect(app.state.path).toBe(DOC);
+    expect(app.$('#source').value).toBe('mine\n');
+    repair();
+    app.$(`.t-file[data-path="${CSS.escape(OTHER)}"]`).click();
+    await until(() => app.state.path === OTHER);
+    expect(app.onDisk(DOC)).toBe('mine\n');
+  });
+});
+
+test('opening the same file again keeps an edit that was not saved yet', async () => {
+  const app = await boot();
+  edit(app, 'mine\n');
+  await app.emit('open-file', DOC);
+  await until(() => app.onDisk(DOC) === 'mine\n');
+  await tick(20);
+  expect(app.state.source).toBe('mine\n');
+});
+
+test('Ctrl+S includes a block that is still being edited', async () => {
+  const app = await boot();
+  app.$('#doc .task-item').closest('ul').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  app.type(app.$('.block-editor textarea'), '- [x] done');
+  save(app);
+  await until(() => app.onDisk(DOC).includes('- [x] done'));
+});

@@ -101,6 +101,14 @@
       <div class="settings-card" role="dialog" data-i18n-label="settings.title" aria-label="Settings"></div>
     </div>
 
+    <div id="ask" hidden>
+      <div class="ask-card" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text" tabindex="-1">
+        <h2 id="ask-title"></h2>
+        <p id="ask-text"></p>
+        <div class="ask-actions"></div>
+      </div>
+    </div>
+
     <div id="drop-overlay"><div data-i18n="open.drop">Drop to open</div></div>
     <div id="toast"></div>
     <script type="module" src="/src/main.js"></script>

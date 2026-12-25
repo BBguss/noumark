@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { diffLines, joinEol, merge3, splitEol } from '../src/lines.js';
+import { diffLines, joinEol, merge3, moveOffsets, splitEol } from '../src/lines.js';
 
 const apply = (a, b) => {
   const out = [];
@@ -93,4 +93,15 @@ describe('line endings', () => {
       expect(joinEol(next, next, joined.eols).raw).toBe(joined.raw);
     }
   });
+});
+
+test('the cursor stays at its place in the text', () => {
+  const at = (before, after) => {
+    const [offset] = moveOffsets(before.replace('|', ''), after, [before.indexOf('|')]);
+    return after.slice(0, offset) + '|' + after.slice(offset);
+  };
+  expect(at('a\nb|c\n', 'new\na\nbc\n')).toBe('new\na\nb|c\n');
+  expect(at('a|\nb\nc\n', 'a\nb\nX\nc\n')).toBe('a|\nb\nX\nc\n');
+  expect(at('a\nold li|ne\nb', 'a\nnew\nb')).toBe('a\nnew|\nb');
+  expect(at('a\nb|', 'a')).toBe('a|');
 });

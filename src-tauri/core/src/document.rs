@@ -61,7 +61,7 @@ fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
     let size = fs::metadata(path)?.len();
     if size > MAX_SIZE {
         let msg = format!("the file is larger than {} MB", MAX_SIZE / 1024 / 1024);
-        return Err(io::Error::new(io::ErrorKind::Other, msg));
+        return Err(io::Error::other(msg));
     }
     fs::read(path)
 }

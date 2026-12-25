@@ -38,7 +38,7 @@ The **Set as default** button on the start screen, and the palette command *Set 
 
 When a document opens, you see:
 
-- **The title bar**, with the file name and a save indicator (*Editing…*, *Saved*).
+- **The title bar**, with the file name and a save indicator (*Editing…*, *Saved*, *Save failed*, *Read-only*).
 - **The files sidebar** on the left (<kbd>Ctrl</kbd>+<kbd>B</kbd>). It lists every Markdown file in the document's Git repository. If the file isn't in a repository, it lists the files in the document's folder. Type in the filter box to narrow the list.
 - **The outline** on the right (<kbd>Ctrl</kbd>+<kbd>\\</kbd>). It lists the document's headings and highlights the one you're reading. Click a heading to jump to it.
 - **The reading progress bar**, a thin line under the title bar.
@@ -60,7 +60,11 @@ Press <kbd>Ctrl</kbd>+<kbd>.</kbd> to hide the side panels and title bar control
 
 ## Editing
 
-Noumark saves automatically. There's no unsaved state to lose and no save dialog. The file keeps its original line endings (CRLF or LF).
+Noumark saves automatically, and the file keeps its encoding and line endings. If a save fails, for example because another program locks the file, the title bar says *Save failed*, your text stays open and Noumark tries again.
+
+If another program changes the file while you edit it, Noumark merges both sets of changes. When both changed the same lines, it asks what to do: keep yours, use the version on disk, or save yours as a copy. <kbd>Esc</kbd> postpones the decision; nothing is written until you press <kbd>Ctrl</kbd>+<kbd>S</kbd> and choose.
+
+Files with the read-only attribute, and files that are damaged or aren't text, can be read but not edited.
 
 ### Formatting toolbar
 

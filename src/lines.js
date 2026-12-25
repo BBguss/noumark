@@ -82,6 +82,23 @@ export function merge3(base, mine, theirs) {
   return [...out, ...o.slice(at)].join('\n');
 }
 
+/** Where character offsets in `before` end up in `after`. */
+export function moveOffsets(before, after, offsets) {
+  const [a, b] = [before.split('\n'), after.split('\n')];
+  const starts = (lines) => lines.reduce((at, l) => (at.push(at.at(-1) + l.length + 1), at), [0]);
+  const [sa, sb] = [starts(a), starts(b)];
+  const hunks = diffLines(a, b);
+  return offsets.map((o) => {
+    let moved = 0;
+    for (const h of hunks) {
+      if (o < sa[h.a0]) break;
+      if (o < sa[h.a1]) return Math.min(sb[h.b0] + o - sa[h.a0], Math.max(sb[h.b0], sb[h.b1] - 1), after.length);
+      moved = sb[h.b1] - sa[h.a1];
+    }
+    return Math.min(o + moved, after.length);
+  });
+}
+
 const EOL = /\r\n|\r|\n/g;
 
 /**

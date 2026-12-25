@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 
 const html = fs.readFileSync(path.join(import.meta.dirname, '../../index.html'), 'utf8');
 
+const { setTimeout } = globalThis;
 export const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 /** Waits until `check` returns something truthy. */
@@ -33,15 +34,41 @@ function stubBrowser() {
   Range.prototype.getBoundingClientRect ??= () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
 }
 
+// The app never removes its global listeners. Without this, the apps of earlier
+// tests in the same file would react to keys meant for the current one, and
+// their timers would change its page.
+let registered = [];
+let timers = [];
+globalThis.setTimeout = (...args) => {
+  const id = setTimeout(...args);
+  timers.push(id);
+  return id;
+};
+for (const target of [document, window]) {
+  const add = target.addEventListener;
+  target.addEventListener = (...args) => {
+    registered.push([target, args]);
+    add.apply(target, args);
+  };
+}
+function forgetEarlierApps() {
+  for (const [target, args] of registered) target.removeEventListener(...args);
+  registered = [];
+  timers.forEach(clearTimeout);
+  timers = [];
+}
+
 /**
  * @param {object} o
- * @param {Record<string, string>} [o.files]  path -> content on "disk"
+ * @param {Record<string, string|object>} [o.files]  path -> content on "disk", or
+ *   { text, encoding, readOnly }
  * @param {string} [o.open]   file passed on the command line
  * @param {object} [o.prefs]  stored preferences
  * @param {Record<string, Function>} [o.commands]  overrides for IPC commands
  */
 export async function bootApp({ files = {}, open, prefs = {}, commands = {} } = {}) {
   stubBrowser();
+  forgetEarlierApps();
   vi.resetModules();
   localStorage.clear();
   for (const [k, v] of Object.entries(prefs)) localStorage.setItem(`noumark.${k}`, JSON.stringify(v));
@@ -53,15 +80,31 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {} } = 
   const listeners = [];
   let nextId = 1;
 
+  const read = (p) => {
+    const f = disk.get(p);
+    const doc = { encoding: 'utf-8', readOnly: null, root: 'C:\\notes', ...(typeof f === 'string' ? { text: f } : f) };
+    return { ...doc, stamp: `stamp of ${JSON.stringify(doc.text)}` };
+  };
+
   const core = {
     take_pending: () => (open ? [open] : []),
     set_background: () => null,
-    read_file: ({ path: p }) => {
+    read_document: ({ path: p }) => {
       if (!disk.has(p)) throw 'file not found';
-      return disk.get(p);
+      return read(p);
     },
-    write_file: ({ path: p, content }) => {
-      disk.set(p, content);
+    // The rules of noumark_core::document::save.
+    save_document({ path: p, text, encoding, base }) {
+      if (encoding === 'windows-1252' && text.includes('→')) return { status: 'unencodable', character: '→' };
+      if (disk.has(p) && read(p).text !== text && read(p).stamp !== base) return { status: 'conflict', disk: read(p) };
+      if (!disk.has(p) && base !== null) return { status: 'missing' };
+      disk.set(p, { text, encoding });
+      return { status: 'saved', stamp: read(p).stamp };
+    },
+    save_copy({ path: p, text, encoding, label }) {
+      const copy = p.replace(/(\.\w+)$/, ` (${label})$1`);
+      disk.set(copy, { text, encoding });
+      return copy;
     },
     watch_file: () => null,
     workspace_root: ({ path: p }) => p.replace(/[\\/][^\\/]*$/, ''),
@@ -100,6 +143,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {} } = 
     $,
     state,
     disk,
+    onDisk: (p) => read(p).text,
     calls,
     called: (cmd) => calls.filter(([c]) => c === cmd).map(([, a]) => a),
     /** Sends an event from the "core" to the page and waits for its handlers. */

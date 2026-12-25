@@ -1,6 +1,7 @@
 // Shared handles to the app window and the fixed elements of the page shell.
 
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { moveOffsets } from './lines.js';
 
 export const win = getCurrentWindow();
 export const $ = (s) => document.querySelector(s);
@@ -8,6 +9,15 @@ export const app = $('#app');
 export const docEl = $('#doc');
 export const scroller = $('#scroller');
 export const sourceEl = $('#source');
+
+/** Changes the text of a textarea; the cursor stays at the same place in the text. */
+export function setText(ta, text) {
+  if (ta.value === text) return;
+  const { value, selectionStart, selectionEnd, scrollTop } = ta;
+  ta.value = text;
+  ta.setSelectionRange(...moveOffsets(value, text, [selectionStart, selectionEnd]));
+  ta.scrollTop = scrollTop;
+}
 
 export const escapeHtml = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
