@@ -9,6 +9,7 @@ import { startBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSel
 import { initFileMenus } from './fileops.js';
 import { openFiles, pickFile, saveAs } from './files.js';
 import { openFind, closeFind, replaceEvery, replaceOne, runFind, stepFind, toggleCase, toggleReplace } from './find.js';
+import { closeTable, initHandles } from './handles.js';
 import { hydrateIcons } from './icons.js';
 import { setMode, editorTools, applyShellStrings, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { goBack, goForward, scrollToId, handleLink, followWiki } from './navigation.js';
@@ -272,6 +273,7 @@ document.addEventListener('keydown', (e) => {
     if (fmtbar.visible) return fmtbar.hide(), window.getSelection()?.removeAllRanges();
     if (!$('#palette').hidden) return closePalette();
     if (!$('#settings').hidden) return closeSettings();
+    if (closeTable()) return;
     if (!$('#findbar').hidden) return closeFind();
     if (app.classList.contains('focus')) return toggleFocus();
   }
@@ -306,6 +308,7 @@ document.addEventListener('contextmenu', (e) => {
 // ───────────────────────── boot ─────────────────────────
 
 async function init() {
+  initHandles();
   applyShellStrings();
   hydrateIcons();
   applyLayout();

@@ -1,6 +1,7 @@
 // Editing from reading mode: block editor, tasks, undo and the format toolbar.
 
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { applyToTextarea } from './core/findreplace.js';
 import { scheduleSave, reloadFromDisk } from './document.js';
 import { docEl, setText, sourceEl, toast } from './dom.js';
 import { createFormatBar } from './format.js';
@@ -16,7 +17,7 @@ function autosize(ta) {
 }
 
 /** Edits to a read-only file could not be saved, so they don't start. */
-function refused() {
+export function refused() {
   if (state.readOnly) toast(t(`readonly.${state.readOnly}`));
   return !!state.readOnly;
 }
@@ -129,6 +130,20 @@ export function commitSource(next, { flash = false } = {}) {
   if (state.mode === 'edit') setText(sourceEl, next);
   scheduleSave(true);
   renderDoc({ flash });
+}
+
+/** Writes the headings as they are now into the table of contents in the text. */
+export async function updateToc() {
+  if (!isOpen() || refused()) return;
+  const { findTocs, refreshTocs } = await import('./core/toc.js');
+  if (state.rendered !== state.source) renderDoc(); // finds the headings
+  const { source } = state;
+  if (!findTocs(source).length) return toast(t('toc.none'));
+  const next = refreshTocs(source, state.toc);
+  if (next === source) return toast(t('toc.same'));
+  if (state.mode === 'edit') applyToTextarea(sourceEl, next);
+  else commitSource(next);
+  toast(t('toc.updated'));
 }
 
 function stepHistory(from, to, nothing) {

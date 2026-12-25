@@ -62,11 +62,22 @@ export function pngScale({ width, height }, wanted = 2) {
 }
 
 /** Turns a standalone SVG into the bytes of a PNG. */
-export async function svgToPng(svgText, { scale = 2, background = '#ffffff' } = {}) {
+export function svgToPng(svgText, { scale = 2, background = '#ffffff' } = {}) {
   const size = svgSize(new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement);
+  return draw(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`, size, scale, background);
+}
+
+/** Turns a picture, given as a data: address, into the bytes of a PNG. */
+export async function pictureToPng(uri, size) {
+  const base64 = uri.match(/^data:image\/png;base64,(.*)$/)?.[1];
+  if (base64) return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  return draw(uri, size, 1, null);
+}
+
+async function draw(uri, size, scale, background) {
   const k = pngScale(size, scale);
   const img = new Image();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`;
+  img.src = uri;
   await img.decode();
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(size.width * k));

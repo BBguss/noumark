@@ -10,6 +10,7 @@ import { store } from './prefs.js';
 import { refreshSide } from './sidebar.js';
 import { state } from './state.js';
 import { t } from './strings.js';
+import { markMissing } from './wikimarks.js';
 
 // Runs in the background: a large folder must never delay showing the document.
 export async function loadTree(path) {
@@ -38,6 +39,7 @@ async function scanTree() {
   const same = found.files.length === state.files.length && found.files.every((f, i) => f.path === state.files[i].path);
   state.files = found.files;
   state.truncated = found.truncated;
+  markMissing();
   return !same;
 }
 

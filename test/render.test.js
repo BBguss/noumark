@@ -59,7 +59,7 @@ test('after any series of edits the page is the same as a fresh one', async () =
     renderDoc();
     const fresh = document.createElement('div');
     fresh.innerHTML = render(app.state.source, { dir: 'C:\\notes', root: 'C:\\notes' }).html;
-    expect(app.$('#doc').innerHTML.replace(/ (style|class)=""/g, '')).toBe(fresh.innerHTML);
+    expect(app.$('#doc').innerHTML.replace(/ (style|class)=""| tabindex="0"| aria-description="[^"]*"/g, '')).toBe(fresh.innerHTML);
   }
 }, 30_000);
 

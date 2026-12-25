@@ -67,3 +67,13 @@ test('only the rules for documents are taken from the style sheets', async () =>
   expect(css).toMatch(/\.hljs-string/);
   expect(css).not.toMatch(/#app|focus|icon-btn/);
 });
+
+test('marks and hints for the controls of the app are not exported', async () => {
+  const { app } = await exported();
+  const { exportHtml } = await import('../../src/core/export-html.js');
+  app.$('#doc a.wikilink').classList.add('missing');
+  app.$('#doc a.wikilink').title = 'Click to create it';
+  expect(app.$('#doc .mermaid, #doc [aria-description]')).not.toBeNull();
+  const { html } = await exportHtml({ doc: app.$('#doc'), title: 'a', css: '', load: async () => 'data:,' });
+  expect(html).not.toMatch(/missing|Click to create|aria-description|tabindex/);
+});

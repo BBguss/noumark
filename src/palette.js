@@ -6,6 +6,7 @@ import { loadRecents } from './core/recents.js';
 import { openFile, reloadFromDisk } from './document.js';
 import { $, borrowFocus, escapeHtml } from './dom.js';
 import { copyPath, pickFile, reveal, saveAs } from './files.js';
+import { updateToc } from './editing.js';
 import { startRename, trashFile } from './fileops.js';
 import { openFind } from './find.js';
 import { icon } from './icons.js';
@@ -42,6 +43,7 @@ const commands = () => [
   { title: t('cmd.replace'), key: 'Ctrl H', icon: 'replace', run: () => openFind({ replace: true }) },
   { title: t('search.placeholder'), key: 'Ctrl Shift F', icon: 'search', run: searchSide },
   { title: t('cmd.links'), icon: 'link', run: () => showSide('links') },
+  { title: t('cmd.toc'), icon: 'list', run: updateToc },
   { title: t('cmd.settings'), key: 'Ctrl ,', icon: 'settings', run: openSettings },
   { title: t('cmd.width'), icon: 'width', run: cycleWidth },
   { title: t('cmd.wider'), key: 'Ctrl ]', icon: 'width', run: () => stepWidth(1) },

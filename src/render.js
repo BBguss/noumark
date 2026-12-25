@@ -3,12 +3,14 @@
 import { $, docEl, scroller, escapeHtml, isDark } from './dom.js';
 import { fmtbar } from './editing.js';
 import { runFind } from './find.js';
+import { refreshHandles } from './handles.js';
 import { render } from './md.js';
 import { buildToc, onScroll } from './outline.js';
 import { dirname } from './paths.js';
 import { prefs } from './prefs.js';
 import { isOpen, state } from './state.js';
 import { t } from './strings.js';
+import { markMissing } from './wikimarks.js';
 
 // Beyond this many characters, laying out the page would freeze the window.
 const PLAIN_FROM = 4_000_000;
@@ -41,6 +43,8 @@ export function renderDoc({ flash = false } = {}) {
   renderMermaid();
   buildToc();
   fitWide();
+  markMissing();
+  refreshHandles();
   if (!$('#findbar').hidden) runFind(false);
 
   $('#st-words').textContent = words === undefined ? '' : t('status.words', { n: words.toLocaleString() });

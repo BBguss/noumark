@@ -43,15 +43,12 @@ test('splitWiki', () => {
 test('a click opens the page the core finds, at its heading', async () => {
   const app = await bootApp({
     open: 'C:\\n\\a.md',
-    files: { 'C:\\n\\a.md': '[[Other#Part two]] and [[Nothing]]', 'C:\\n\\sub\\Other.md': '# Other\n\n## Part two' },
-    commands: { resolve_wiki: ({ page }) => (page === 'Other' ? 'C:\\n\\sub\\Other.md' : null) },
+    files: { 'C:\\n\\a.md': '[[Other#Part two]]', 'C:\\n\\sub\\Other.md': '# Other\n\n## Part two' },
+    commands: { resolve_wiki: () => 'C:\\n\\sub\\Other.md' },
   });
   await until(() => app.state.root, 'the folder');
-  const [first, second] = app.$('#doc').querySelectorAll('a.wikilink');
-  second.click();
-  await until(() => app.$('#toast').textContent.includes('Nothing'));
-  first.click();
+  app.$('#doc a.wikilink').click();
   await until(() => app.state.path === 'C:\\n\\sub\\Other.md');
-  expect(app.called('resolve_wiki')[0]).toEqual({ root: 'C:\\n', from: 'C:\\n\\a.md', page: 'Nothing' });
+  expect(app.called('resolve_wiki')[0]).toEqual({ root: 'C:\\n', from: 'C:\\n\\a.md', page: 'Other' });
   await until(() => app.$('#user-content-part-two').classList.contains('flash'));
 });

@@ -5,6 +5,7 @@ import { errorText, links } from './core/api.js';
 import { splitWiki } from './core/wikilinks.js';
 import { openFile } from './document.js';
 import { $, docTarget, scroller, smooth, toast } from './dom.js';
+import { createLinked } from './fileops.js';
 import { slugify } from './md.js';
 import { basename, decodeUri } from './paths.js';
 import { state } from './state.js';
@@ -72,7 +73,7 @@ export async function handleLink(href, { newTab = false } = {}) {
   } else toast(t(kind === 'network' ? 'link.network' : 'link.notFound', { link: decodeUri(p) }));
 }
 
-/** Opens the page of a wiki link, wherever it is in the folder. */
+/** Opens the page of a wiki link, wherever it is in the folder, or creates it. */
 export async function followWiki(href, { newTab = false } = {}) {
   const { page, heading } = splitWiki(decodeUri(href ?? ''));
   const jump = () => heading && scrollToId(slugify(heading), !page);
@@ -80,7 +81,7 @@ export async function followWiki(href, { newTab = false } = {}) {
   if (!state.path || !state.root) return;
   try {
     const path = await links.resolveWiki(state.root, state.path, page);
-    if (!path) return toast(t('link.notFound', { link: page }));
+    if (!path) return createLinked(state.path, page, true);
     if (path !== state.path) await openFile(path, { newTab });
     requestAnimationFrame(jump);
   } catch (e) {

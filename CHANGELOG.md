@@ -25,6 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Paste an address over selected text to make a link, copied cells to make a table, and formatted text to get Markdown. Ctrl+Shift+V pastes only the text.
 - Paste or drop pictures into the source editor: they are stored in "assets" next to the document and linked.
 - **Settings → Updates** can tell you about new versions. It is off by default, asks GitHub once a day for the number of the latest release, and only shows a link.
+- Tables can be changed in reading mode: a button beside the table, or Enter when it has the focus, opens tools to add, move and delete rows and columns, to align and to sort.
+- Pictures and diagrams open in a viewer with zoom, and can be copied or saved as PNG; diagrams and SVG pictures also as SVG.
+- Links to pages that don't exist yet are marked, and a click creates the page.
+- The table of contents in a document can be brought up to date from the command palette.
 
 ### Changed
 

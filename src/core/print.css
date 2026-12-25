@@ -18,7 +18,7 @@
   }
   html, body { height: auto; overflow: visible; background: #fff; }
   #app, #body, #main, #scroller { display: block; height: auto; min-height: 0; overflow: visible; background: none; }
-  body > :not(#app), #titlebar, #progress, #sidebar, #outline, #editor-pane, #statusbar, .code-copy, .block-hint { display: none !important; }
+  body > :not(#app), #titlebar, #progress, #sidebar, #outline, #editor-pane, #statusbar, .code-copy, .block-hint, .doc-handle { display: none !important; }
 
   .markdown, .editing .markdown {
     max-width: none; margin: 0; padding: 0;

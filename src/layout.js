@@ -5,6 +5,7 @@ import { showSaveState } from './document.js';
 import { win, $, app, docEl, sourceEl, toast } from './dom.js';
 import { beginSession, commitBlockEdit, endSession, fmtbar } from './editing.js';
 import { runFind } from './find.js';
+import { refreshHandles } from './handles.js';
 import { icon } from './icons.js';
 import { onScroll } from './outline.js';
 import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
@@ -48,6 +49,7 @@ export function showMode() {
   app.classList.toggle('editing', editing);
   tools?.then((m) => m.closeFloats());
   if (editing) editorTools();
+  refreshHandles();
   const btn = $('#btn-mode');
   btn.disabled = !isOpen();
   btn.innerHTML = icon(editing ? 'read' : 'edit');

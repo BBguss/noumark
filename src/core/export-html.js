@@ -79,6 +79,9 @@ function clean(doc) {
     const { page, heading } = splitWiki(decodeURIComponent(a.getAttribute('href')));
     a.setAttribute('href', (page && encodeURI(withExtension(page))) + (heading && `#${encodeURIComponent(slugify(heading))}`));
   }
+  // What the app adds for its own controls.
+  for (const a of doc.querySelectorAll('a.missing')) a.removeAttribute('title');
+  for (const el of doc.querySelectorAll('[aria-description]')) for (const name of ['aria-description', 'tabindex']) el.removeAttribute(name);
   for (const box of doc.querySelectorAll('input')) box.setAttribute('disabled', '');
   for (const el of doc.querySelectorAll('*')) {
     for (const { name, value } of [...el.attributes]) {
@@ -86,7 +89,7 @@ function clean(doc) {
       // The prefix keeps ids apart from those of the app; here links need them bare.
       else if (value.includes('user-content-')) el.setAttribute(name, value.replace(/^user-content-|(?<=url\(#)user-content-/g, ''));
     }
-    el.classList.remove('wide', 'flash', 'lit');
+    el.classList.remove('wide', 'flash', 'lit', 'missing', 'picked');
     if (!el.getAttribute('class')) el.removeAttribute('class');
     el.style?.removeProperty('--w');
     if (el.getAttribute('style') === '') el.removeAttribute('style');
