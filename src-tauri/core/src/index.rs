@@ -100,6 +100,8 @@ pub struct Backlink {
     pub kind: Kind,
     /// The source line around the link.
     pub context: String,
+    /// What the link shows.
+    pub text: String,
 }
 
 #[derive(Serialize, Debug, PartialEq, Clone)]
@@ -184,6 +186,7 @@ impl LinkIndex {
                         line: link.line,
                         kind: link.kind,
                         context: context.clone(),
+                        text: link.text.clone(),
                     });
                 }
             }
@@ -480,10 +483,9 @@ mod tests {
                 ("docs/c.md".into(), 0)
             ]
         );
-        assert_eq!(
-            ix.backlinks(&target)[0].context,
-            "See [setup](docs/setup.md#x) now."
-        );
+        let first = &ix.backlinks(&target)[0];
+        assert_eq!(first.context, "See [setup](docs/setup.md#x) now.");
+        assert_eq!(first.text, "setup");
 
         d.file("a.md", "no more links in here, really none");
         fs::remove_file(d.path().join("b.md")).unwrap();

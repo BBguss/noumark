@@ -19,6 +19,7 @@ import { prefs } from './prefs.js';
 import { checkRecent, initRecent, paintRecent, toggleRecent } from './recent.js';
 import { renderDoc, fitWide, previewDelay } from './render.js';
 import { closeSettings, toggleSettings } from './settings.js';
+import { initSide, searchSide } from './sidebar.js';
 import { isOpen, state } from './state.js';
 import { t } from './strings.js';
 import { fitTabs } from './tabbar.js';
@@ -244,7 +245,7 @@ document.addEventListener('keydown', (e) => {
   if (ctrl && k === ',') return e.preventDefault(), toggleSettings();
   if (ctrl && k === '[') return e.preventDefault(), stepWidth(-1);
   if (ctrl && k === ']') return e.preventDefault(), stepWidth(1);
-  if (ctrl && k === 'f') return e.preventDefault(), openFind();
+  if (ctrl && k === 'f') return e.preventDefault(), e.shiftKey ? searchSide() : openFind();
   if (ctrl && k === '.') return e.preventDefault(), toggleFocus();
   if (ctrl && k === 's') return e.preventDefault(), e.shiftKey ? saveAs() : saveNow();
   if (ctrl && (k === '=' || k === '+')) return e.preventDefault(), setZoom(prefs.zoom + 10);
@@ -299,6 +300,7 @@ async function init() {
   initRecent();
   initNaming();
   initFileMenus();
+  initSide();
   paintRecent();
   initResizer($('#rz-side'), 'sideW', 1, 180, 520);
   initResizer($('#rz-toc'), 'tocW', -1, 160, 440);

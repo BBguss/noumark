@@ -64,7 +64,8 @@ function forgetEarlierApps() {
  *   { text, encoding, readOnly }
  * @param {string} [o.open]   file passed on the command line
  * @param {object} [o.prefs]  stored preferences
- * @param {Record<string, Function>} [o.commands]  overrides for IPC commands
+ * @param {Record<string, Function>} [o.commands]  overrides for IPC commands,
+ *   called with (args, disk, send)
  * @param {object[]} [o.drafts]  drafts from last time
  * @param {boolean} [o.keepStorage]  start again with what the last app stored
  */
@@ -90,6 +91,9 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
     const doc = { encoding: 'utf-8', readOnly: null, root: 'C:\\notes', ...(typeof f === 'string' ? { text: f } : f) };
     return { ...doc, stamp: `stamp of ${JSON.stringify(doc.text)}` };
   };
+
+  /** A message on a channel, as the core sends them while a command runs. */
+  const send = (channel, index, message) => callbacks.get(channel.id)?.({ index, message });
 
   const core = {
     take_pending: () => (open ? [open] : []),
@@ -140,6 +144,24 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
       return { path: renamed(p, name), updated: [], failed: [] };
     },
     trash_file: ({ path: p }) => disk.delete(p),
+    // Plain text only, as the page never asks for more.
+    async search_folder({ root, query, onFile }) {
+      const same = (s) => (query.caseSensitive ? s : s.toLowerCase());
+      let sent = 0;
+      let matches = 0;
+      for (const p of [...disk.keys()].filter((x) => x.startsWith(`${root}\\`)).sort()) {
+        const hits = read(p).text.split('\n').flatMap((line, n) => {
+          const at = same(line).indexOf(same(query.text));
+          return at < 0 ? [] : [{ line: n, column: at, length: query.text.length, preview: line, previewStart: at, previewLength: query.text.length }];
+        });
+        if (hits.length) send(onFile, sent++, { path: p, rel: p.slice(root.length + 1).replaceAll('\\', '/'), matches: hits, more: false });
+        matches += hits.length;
+      }
+      return { files: disk.size, filesWithMatches: sent, matches, skippedBinary: 0, skippedLarge: 0, stopped: null };
+    },
+    backlinks: () => [],
+    check_folder: () => ({ files: 0, checked: 0, external: 0, problems: 0, stopped: null }),
+    cancel_job: () => true,
     draft_save: ({ draft }) => void drafts.set(draft.id, { ...draft, savedAt: 1 }),
     draft_list: () => [...drafts.values()].map(({ content, ...d }) => ({ ...d, size: content.length, preview: content.slice(0, 80) })),
     draft_load: ({ id }) => {
@@ -164,7 +186,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
     convertFileSrc: (p, protocol) => `http://${protocol}.localhost/${encodeURIComponent(p)}`,
     async invoke(cmd, args = {}) {
       calls.push([cmd, args]);
-      return (await core[cmd]?.(args, disk)) ?? null;
+      return (await core[cmd]?.(args, disk, send)) ?? null;
     },
   };
 

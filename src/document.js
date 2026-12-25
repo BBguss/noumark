@@ -16,8 +16,10 @@ import { showMode } from './layout.js';
 import { joinEol, merge3, splitEol } from './lines.js';
 import { updateNav, scrollToId } from './navigation.js';
 import { basename } from './paths.js';
+import { showPlace } from './place.js';
 import { paintRecent } from './recent.js';
 import { renderDoc } from './render.js';
+import { refreshSide } from './sidebar.js';
 import { isOpen, newDocument, state } from './state.js';
 import { t } from './strings.js';
 import { activeTab, addTab, isTurn, nextTurn, showTab, tabName, tabOf, track } from './tabs.js';
@@ -72,7 +74,7 @@ export async function openFile(path, opts = {}) {
 }
 
 /** Puts the document in `state` on screen, or the start screen if there is none. */
-export function present({ scroll = 0, hash } = {}) {
+export function present({ scroll = 0, hash, place } = {}) {
   const { path } = state;
   showMode();
   sourceEl.readOnly = !!state.readOnly;
@@ -93,11 +95,13 @@ export function present({ scroll = 0, hash } = {}) {
     if (state.path !== path) return;
     scroller.scrollTop = scroll;
     if (hash) scrollToId(hash, false);
+    if (place) showPlace(place, false);
   });
 
   showName();
   showSaveState();
   updateNav();
+  refreshSide();
   if (isDirty() && !state.paused) scheduleSave();
   if (!path) return renderTree();
   touchRecent(path);
@@ -299,6 +303,7 @@ async function write() {
   state.eols = eols;
   state.stamp = result.stamp;
   setSaveState(isDirty() ? 'editing' : 'saved');
+  refreshSide(1500);
   return true;
 }
 

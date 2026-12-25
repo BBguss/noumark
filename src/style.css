@@ -282,6 +282,8 @@ kbd {
 }
 .side-head span[data-icon] { display: grid; }
 #root-name { overflow: hidden; text-overflow: ellipsis; }
+#side-seg { flex: none; margin: 2px 12px 6px; }
+#side-seg button { min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
 .side-filter { padding: 4px 12px 8px; }
 .side-filter input, #find-input, #palette-input {
   font: inherit; color: var(--text); background: transparent; border: 0; outline: 0; width: 100%;
@@ -291,6 +293,12 @@ kbd {
   background: var(--hover); border: 1px solid transparent; transition: border-color 0.15s, background 0.15s;
 }
 .side-filter input:focus { border-color: var(--accent); background: var(--surface); }
+.side-filter.with-btn { position: relative; }
+.side-filter.with-btn input { padding-right: 40px; }
+.side-filter .case-btn { position: absolute; right: 16px; top: 8px; }
+.case-btn { flex: none; min-width: 26px; height: 22px; padding: 0 5px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.case-btn:hover { background: var(--hover); color: var(--text); }
+.case-btn.on { background: var(--accent-soft); color: var(--accent-text); }
 .side-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .side-panel[hidden], .side-list > [hidden] { display: none; }
 .side-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 2px 8px 16px; }
@@ -321,6 +329,20 @@ kbd {
 .t-dir.open .ico { transform: rotate(90deg); }
 .t-file .ico { color: var(--faint); flex: none; }
 .t-file em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; padding-left: 8px; }
+.t-dir small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-size: 11px; color: var(--muted); }
+.t-dir em { flex: none; margin-left: auto; font-style: normal; font-weight: 400; font-size: 11px; font-variant-numeric: tabular-nums; }
+.s-hit { padding: 5px 8px 5px 29px; border-radius: 7px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); cursor: pointer; overflow-wrap: anywhere; transition: background 0.12s; }
+.s-hit:hover { background: var(--hover); color: var(--text); }
+.s-hit > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.s-hit mark { background: var(--hl-find); color: inherit; border-radius: 3px; }
+.s-hit mark.lk { background: none; color: var(--accent-text); font-weight: 600; }
+.b-link { display: flex; align-items: center; gap: 4px; }
+.b-link .s-hit { flex: 1; min-width: 0; padding-left: 12px; }
+.b-link b, .b-link small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-link b { font-weight: 600; color: var(--danger); }
+.b-link small { font-size: 11.5px; color: var(--muted); }
+.b-make { flex: none; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--accent-text); font-size: 12px; cursor: pointer; }
+.b-make:hover { background: var(--hover); }
 .t-dir:hover, .t-file:hover { background: var(--hover); color: var(--text); }
 .t-file.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .t-file.active .ico { color: var(--accent); }
@@ -363,12 +385,17 @@ kbd {
 /* ───────────── main / editor ───────────── */
 #main { display: grid; grid-template-columns: 0 minmax(0, 1fr); min-width: 0; min-height: 0; }
 .editing #main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-#editor-pane { min-width: 0; overflow: hidden; border-right: 1px solid var(--border); background: var(--panel); }
+#editor-pane { position: relative; min-width: 0; overflow: hidden; border-right: 1px solid var(--border); background: var(--panel); }
 #source {
   width: 100%; height: 100%; resize: none; border: 0; outline: 0;
   padding: 36px 40px 40vh; background: transparent; color: var(--text);
   font-family: var(--font-mono); font-size: calc(13.5px * var(--zoom)); line-height: 1.75;
   tab-size: 2; user-select: text; caret-color: var(--accent);
+}
+/* The text of the editor once more, to find out where a character is. */
+.source-copy {
+  position: absolute; inset: 0 auto auto 0; visibility: hidden; padding: 36px 40px 40vh; white-space: pre-wrap; overflow-wrap: break-word;
+  font-family: var(--font-mono); font-size: calc(13.5px * var(--zoom)); line-height: 1.75; tab-size: 2;
 }
 #scroller { overflow-y: auto; overflow-x: hidden; min-width: 0; scroll-behavior: auto; }
 
@@ -543,6 +570,7 @@ kbd {
 [data-theme='dark'] .hljs-deletion { color: #ff8a8a; }
 
 ::highlight(find) { background-color: var(--hl-find); }
+::highlight(place) { background-color: var(--hl-find); }
 ::highlight(find-current) { background-color: var(--hl-current); color: #000; }
 
 /* ───────────── block editor ───────────── */

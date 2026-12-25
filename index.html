@@ -44,6 +44,11 @@
             <span data-icon="folder" data-size="15"></span>
             <span id="root-name">No folder</span>
           </div>
+          <div class="seg" id="side-seg" role="group" data-i18n-label="side.title" aria-label="Sidebar">
+            <button class="on" data-side="files" data-i18n="files.title" aria-pressed="true">Files</button>
+            <button data-side="search" data-i18n="side.search" data-i18n-title="side.searchKey" title="Search in this folder (Ctrl+Shift+F)" aria-pressed="false">Search</button>
+            <button data-side="links" data-i18n="side.links" aria-pressed="false">Links</button>
+          </div>
           <section id="side-files" class="side-panel">
             <div class="side-filter">
               <input id="side-filter" data-i18n-placeholder="files.filter" data-i18n-label="files.filter" placeholder="Filter files" spellcheck="false" />
@@ -58,6 +63,8 @@
               <div id="tree" role="tree" data-i18n-label="files.title"></div>
             </div>
           </section>
+          <section id="side-search" class="side-panel" hidden></section>
+          <section id="side-links" class="side-panel" hidden></section>
           <div class="resizer" id="rz-side" data-i18n-title="bar.resizer" title="Drag to resize · double-click to reset"></div>
         </aside>
 

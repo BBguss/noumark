@@ -10,6 +10,7 @@ import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
 import { paintRecent } from './recent.js';
 import { renderDoc, fitWide } from './render.js';
 import { rebuildSettings, syncSettings } from './settings.js';
+import { repaintSide } from './sidebar.js';
 import { isOpen, state } from './state.js';
 import { t, applyStrings } from './strings.js';
 import { WIDTHS, WIDTH_MIN, WIDTH_MAX, applyPalette, accentColor } from './theme.js';
@@ -129,6 +130,7 @@ function applyLanguage() {
   rebuildSettings();
   if (state.root) renderTree();
   paintRecent();
+  repaintSide();
   if (isOpen()) renderDoc();
   else showWelcome();
   paintTabs();

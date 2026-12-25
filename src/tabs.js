@@ -9,6 +9,7 @@ import { fromDisk, isDirty, needsSaving, openFile, present, readFile, reloadFrom
 import { scroller, sourceEl, toast } from './dom.js';
 import { scrollToId } from './navigation.js';
 import { basename } from './paths.js';
+import { showPlace } from './place.js';
 import { store } from './prefs.js';
 import { isOpen, newDocument, state } from './state.js';
 import { t } from './strings.js';
@@ -141,9 +142,10 @@ async function load({ path, untitled, draft, view }) {
 }
 
 /** Returns 'opened', 'failed' or 'superseded'. */
-export async function showTab(id, { hash } = {}) {
+export async function showTab(id, { hash, place } = {}) {
   if (id === docs.active) {
     if (hash) scrollToId(hash);
+    if (place) showPlace(place);
     return 'opened';
   }
   const mine = nextTurn();
@@ -165,7 +167,7 @@ export async function showTab(id, { hash } = {}) {
   buffers.delete(id);
   docs = D.activate(docs, id);
   D.putBuffer(state, doc);
-  present({ scroll: state.scroll, hash });
+  present({ scroll: state.scroll, hash, place });
   set(docs);
   // Another program may have changed the file while its tab was not watched.
   if (waited) reloadFromDisk();

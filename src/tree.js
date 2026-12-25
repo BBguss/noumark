@@ -7,6 +7,7 @@ import { $, escapeHtml, toast } from './dom.js';
 import { icon } from './icons.js';
 import { MD_RE, basename, dirname } from './paths.js';
 import { store } from './prefs.js';
+import { refreshSide } from './sidebar.js';
 import { state } from './state.js';
 import { t } from './strings.js';
 
@@ -54,6 +55,7 @@ async function dropGoneDirs() {
 export async function refreshTree({ force = false } = {}) {
   if (!state.root) return;
   if (!force && Date.now() - scanInfo.at < Math.max(3000, scanInfo.took * 20)) return;
+  if (force) refreshSide();
   const { size } = state.newDirs;
   if ((await scanTree()) || size !== state.newDirs.size) renderTree();
 }

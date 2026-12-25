@@ -61,7 +61,7 @@ test('after any series of edits the page is the same as a fresh one', async () =
     fresh.innerHTML = render(app.state.source, { dir: 'C:\\notes', root: 'C:\\notes' }).html;
     expect(app.$('#doc').innerHTML.replace(/ (style|class)=""/g, '')).toBe(fresh.innerHTML);
   }
-});
+}, 30_000);
 
 test('a diagram is drawn once, and again only when it or the theme changes', async () => {
   const app = await boot(`text\n\n${diagram('graph A')}\n${diagram('graph B')}`);

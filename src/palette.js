@@ -15,6 +15,7 @@ import { MD_RE, basename, dirname } from './paths.js';
 import { prefs } from './prefs.js';
 import { isMissing } from './recent.js';
 import { openSettings } from './settings.js';
+import { searchSide, showSide } from './sidebar.js';
 import { state } from './state.js';
 import { t, LANGS } from './strings.js';
 import { closeTab, newFile, newTab, reopenTab } from './tabs.js';
@@ -38,6 +39,8 @@ const commands = () => [
   { title: t('cmd.theme'), key: 'Ctrl T', icon: 'sun', run: cycleTheme },
   { title: t('cmd.focus'), key: 'Ctrl .', icon: 'focus', run: toggleFocus },
   { title: t('cmd.find'), key: 'Ctrl F', icon: 'search', run: openFind },
+  { title: t('search.placeholder'), key: 'Ctrl Shift F', icon: 'search', run: searchSide },
+  { title: t('cmd.links'), icon: 'link', run: () => showSide('links') },
   { title: t('cmd.settings'), key: 'Ctrl ,', icon: 'settings', run: openSettings },
   { title: t('cmd.width'), icon: 'width', run: cycleWidth },
   { title: t('cmd.wider'), key: 'Ctrl ]', icon: 'width', run: () => stepWidth(1) },
