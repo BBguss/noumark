@@ -55,7 +55,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A change made by another program while you edit is no longer overwritten. Changes in different places are merged; if both changed the same lines, Noumark asks whether to keep yours, use the version on disk, or save yours as a copy.
 - When a save fails, the status bar keeps saying so and Noumark tries again, instead of reporting "Saved". Another file only opens once your text is safe or you chose to discard it.
-- Saving keeps the file's encoding (UTF-8 with or without BOM, UTF-16, Windows-1252), every line ending, and its attributes. A crash during a save no longer leaves half a file. Files that aren't text, or are damaged, open read-only.
+- Saving keeps the file's encoding (UTF-8 with or without BOM, UTF-16, Windows-1252), every line ending, and its attributes. A crash, a full disk or a failing drive during a save no longer leaves half a file. If the new text could be written somewhere but not to the file itself, the message says where it is. Files that aren't text, or are damaged, open read-only.
 - Closing the window with `Alt+F4` or from the taskbar saves your last changes first, like the close button. If they can't be saved, the window stays open and asks.
 - Headings with names such as "Settings", "TOC" or "Toast" no longer break the panels of the app.
 - Links to headings work the way they do on GitHub, also for headings with `_`, `&` or emoji, and a link to a heading that doesn't exist says so.

@@ -25,6 +25,10 @@ pub struct Draft {
     /// can be merged if the file has changed since.
     #[serde(default)]
     pub base: Option<String>,
+    /// The line ending of that file, for when it can't be read any more or has
+    /// changed.
+    #[serde(default)]
+    pub eol: Option<String>,
     #[serde(default)]
     pub saved_at: u64,
     #[serde(default)]
@@ -59,6 +63,11 @@ impl Drafts {
         }
     }
 
+    /// Where texts are kept while their files are written, see `document::save`.
+    pub fn copies(&self) -> PathBuf {
+        self.dir.join("copies")
+    }
+
     fn file(&self, id: &str) -> Result<PathBuf, String> {
         let valid = (1..=64).contains(&id.len())
             && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
@@ -72,7 +81,7 @@ impl Drafts {
         let file = self.file(&draft.id)?;
         fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let json = serde_json::to_vec(draft).map_err(|e| e.to_string())?;
-        write_atomic(&file, &json).map_err(|e| e.to_string())
+        write_atomic(&file, &json).map_err(|e| error::from_io(&e))
     }
 
     pub fn load(&self, id: &str) -> Result<Draft, String> {
@@ -127,6 +136,7 @@ mod tests {
             title: "Untitled".into(),
             path: None,
             base: None,
+            eol: None,
             saved_at,
             content: content.into(),
         }
@@ -171,6 +181,20 @@ mod tests {
         );
         let got = Drafts::new(d.path()).load("x").unwrap();
         assert_eq!((got.v, got.content.as_str(), got.path), (1, "hi", None));
+    }
+
+    /// The page sends and gets a draft as JSON; every field has to come back.
+    #[test]
+    fn what_the_page_stores_comes_back() {
+        let d = TestDir::new();
+        let s = Drafts::new(d.path());
+        let sent = serde_json::json!({
+            "v": 1, "id": "x", "title": "a.md", "path": "C:\\a.md", "base": null,
+            "eol": "\r\n", "savedAt": 5, "content": "one\ntwo\n",
+        });
+        s.save(&serde_json::from_value(sent.clone()).unwrap())
+            .unwrap();
+        assert_eq!(serde_json::to_value(s.load("x").unwrap()).unwrap(), sent);
     }
 
     #[test]

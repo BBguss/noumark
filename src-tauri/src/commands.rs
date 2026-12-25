@@ -52,6 +52,10 @@ impl Features {
         }
     }
 
+    pub fn copies(&self) -> PathBuf {
+        self.drafts.copies()
+    }
+
     /// The link index, brought up to date with the folder.
     fn index(&self, root: &str) -> MutexGuard<'_, LinkIndex> {
         let mut index = self.index.lock().unwrap_or_else(PoisonError::into_inner);
@@ -318,7 +322,15 @@ pub async fn rename_file(
             .then(|| crate::stop_watching(&app, path))
             .flatten();
         let now = fsutil::now_ms();
-        let result = files::rename_document(&index, &f.history, path, &name, update_links, now);
+        let result = files::rename_document(
+            &index,
+            &f.history,
+            &f.copies(),
+            path,
+            &name,
+            update_links,
+            now,
+        );
         if let Some(doc) = watched {
             let new = result.as_ref().map_or(path, |r| Path::new(&r.path));
             let doc = fsutil::moved(&doc, path, new).unwrap_or(doc);

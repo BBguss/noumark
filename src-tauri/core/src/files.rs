@@ -100,9 +100,11 @@ pub struct Renamed {
 
 /// Renames a document or folder and, only when asked, the links that lead to
 /// it. Each file that gets edited is stored in the version history first.
+/// `copies` is explained at [`crate::document::save`].
 pub fn rename_document(
     index: &LinkIndex,
     history: &History,
+    copies: &Path,
     path: &Path,
     new_name: &str,
     update_links: bool,
@@ -118,7 +120,7 @@ pub fn rename_document(
         for e in &plan.edits {
             let _ = history.save(&e.path, &e.after, Some(&e.before.text), Kind::Manual, now);
         }
-        plan.apply()
+        plan.apply(copies)
     });
     let text = |list: Vec<PathBuf>| {
         list.into_iter()
@@ -283,6 +285,7 @@ mod tests {
 
         let (d, app) = (TestDir::new(), TestDir::new());
         let history = History::new(app.path(), Policy::default());
+        let copies = app.path().join("copies");
         let doc = d.file("v1.2/sub/a.md", "[b](../../b.md)");
         let near = d.file("v1.2 old/a.md", "near");
         d.file("b.md", "[a](v1.2/sub/a.md)");
@@ -292,8 +295,9 @@ mod tests {
         let mut index = LinkIndex::default();
         index.refresh(d.path(), &AtomicBool::new(false));
 
-        let rename =
-            |path: &Path, name: &str| rename_document(&index, &history, path, name, true, 2_000);
+        let rename = |path: &Path, name: &str| {
+            rename_document(&index, &history, &copies, path, name, true, 2_000)
+        };
         assert_eq!(rename(d.path(), "x"), Err(error::INVALID.into()));
         let old = d.path().join("v1.2");
         assert_eq!(rename(&old, "v1.2 old"), Err(error::EXISTS.into()));
@@ -316,6 +320,7 @@ mod tests {
         let d = TestDir::new();
         let app = TestDir::new();
         let history = History::new(app.path(), Policy::default());
+        let copies = app.path().join("copies");
         let doc = d.file("setup.md", "# Setup");
         let other = d.file("a.md", "[s](setup.md) [[setup]]");
         history
@@ -324,7 +329,7 @@ mod tests {
         let mut index = LinkIndex::default();
         index.refresh(d.path(), &AtomicBool::new(false));
 
-        let r = rename_document(&index, &history, &doc, "install", false, 2_000).unwrap();
+        let r = rename_document(&index, &history, &copies, &doc, "install", false, 2_000).unwrap();
         assert_eq!((r.updated.len(), r.failed.len()), (0, 0));
         assert_eq!(d.read("a.md"), "[s](setup.md) [[setup]]");
         let doc = d.path().join("install.md");
@@ -333,7 +338,7 @@ mod tests {
 
         d.file("a.md", "[s](install.md) [[install]]");
         index.refresh(d.path(), &AtomicBool::new(false));
-        let r = rename_document(&index, &history, &doc, "guide.md", true, 3_000).unwrap();
+        let r = rename_document(&index, &history, &copies, &doc, "guide.md", true, 3_000).unwrap();
         assert_eq!(r.updated, [other.to_string_lossy()]);
         assert_eq!(d.read("a.md"), "[s](guide.md) [[guide]]");
         let versions = history.list(&other);
@@ -344,7 +349,7 @@ mod tests {
         d.file("taken.md", "");
         let doc = d.path().join("guide.md");
         assert_eq!(
-            rename_document(&index, &history, &doc, "taken", true, 4_000),
+            rename_document(&index, &history, &copies, &doc, "taken", true, 4_000),
             Err(error::EXISTS.into())
         );
         assert_eq!(d.read("a.md"), "[s](guide.md) [[guide]]");

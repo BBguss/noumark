@@ -12,7 +12,7 @@ use std::time::Duration;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use noumark_core::document::{self, Document, Outcome};
 use noumark_core::error::{from_io, REFUSED};
-use noumark_core::fsutil::moved;
+use noumark_core::fsutil::{moved, write_atomic};
 use noumark_core::links::{self, Link};
 use noumark_core::paths::{self, normalize, percent_decode};
 use noumark_core::scan::{scan, Limits, Scan};
@@ -125,7 +125,7 @@ fn save_window(win: &Window) {
         let _ = fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_string(&st) {
-        let _ = fs::write(file, json);
+        let _ = write_atomic(&file, json.as_bytes());
     }
 }
 
@@ -163,12 +163,15 @@ async fn read_document(app: AppHandle, path: String) -> Result<Document, String>
 /// Saves a document, unless the file is no longer the version `base`.
 #[tauri::command]
 async fn save_document(
+    app: AppHandle,
     path: String,
     text: String,
     encoding: Encoding,
     base: Option<String>,
 ) -> Result<Outcome, String> {
-    document::save(Path::new(&path), &text, encoding, base.as_deref()).map_err(|e| from_io(&e))
+    let copies = app.state::<commands::Features>().copies();
+    document::save(Path::new(&path), &text, encoding, base.as_deref(), &copies)
+        .map_err(|e| from_io(&e))
 }
 
 /// Saves the text next to the document under a new name, and returns its path.

@@ -10,6 +10,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use crate::document::{self, Document, Outcome};
+use crate::error;
 use crate::fsutil::{decode_text, moved, path_key, relative};
 use crate::markdown::{self, encode_dest, locate, split_suffix, target_of, Kind, Link, Target};
 use crate::paths::{is_markdown, normalize, percent_decode};
@@ -396,16 +397,24 @@ pub struct RenamePlan {
 impl RenamePlan {
     /// Writes the edits. A file that changed since the plan was made is left
     /// alone and reported, together with files that could not be written.
-    pub fn apply(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    /// `copies` is explained at [`document::save`].
+    pub fn apply(&self, copies: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let mut updated = Vec::new();
         let mut failed = self.unreadable.clone();
         for e in &self.edits {
             let base = Some(e.before.stamp.as_str());
-            let saved = document::save(&e.path, &e.after, e.before.encoding, base);
+            let saved = document::save(&e.path, &e.after, e.before.encoding, base, copies);
             if matches!(saved, Ok(Outcome::Saved { .. })) {
                 updated.push(e.path.clone());
-            } else {
-                failed.push(e.path.clone());
+                continue;
+            }
+            failed.push(e.path.clone());
+            // A copy with other links is of no use while the file is as it was.
+            let intact = || document::read(&e.path).is_ok_and(|d| d.stamp == e.before.stamp);
+            if let Some(copy) = saved.as_ref().err().and_then(error::copy_of) {
+                if intact() {
+                    let _ = fs::remove_file(copy);
+                }
             }
         }
         (updated, failed)
@@ -576,7 +585,7 @@ mod tests {
         );
         let plan = ix.plan_rename(&old, &new);
         fs::rename(&old, &new).unwrap();
-        let (updated, failed) = plan.apply();
+        let (updated, failed) = plan.apply(&d.path().join("copies"));
         assert_eq!((updated.len(), failed.len()), (4, 0));
         assert_eq!(
             d.read("a.md"),
@@ -601,7 +610,7 @@ mod tests {
         let new = d.path().join("sub/a.md");
         let plan = ix.plan_rename(&old, &new);
         fs::rename(&old, &new).unwrap();
-        assert_eq!(plan.apply().0.len(), 1);
+        assert_eq!(plan.apply(&d.path().join("copies")).0.len(), 1);
         assert_eq!(
             d.read("sub/a.md"),
             "![i](../docs/img/i.png) [b](../docs/b.md) [gone](gone.md) [w](https://x.y)"
@@ -640,7 +649,7 @@ mod tests {
         );
         let plan = ix.plan_rename(&old, &new);
         fs::rename(&old, &new).unwrap();
-        let (updated, failed) = plan.apply();
+        let (updated, failed) = plan.apply(&d.path().join("copies"));
         assert_eq!((updated.len(), failed.len()), (3, 0));
         assert_eq!(
             d.read("a.md"),
@@ -679,7 +688,7 @@ mod tests {
         let ix = index(&d);
         let plan = ix.plan_rename(&old, &d.path().join("new.md"));
         d.file("a.md", "[x](old.md) edited meanwhile");
-        let (updated, failed) = plan.apply();
+        let (updated, failed) = plan.apply(&d.path().join("copies"));
         assert!(updated.is_empty());
         assert_eq!(failed.len(), 2);
         assert!(failed.contains(&a));
@@ -692,7 +701,10 @@ mod tests {
         let old = d.file("old.md", "");
         let a = d.file("a.md", b"caf\xe9 [x](old.md)\r\n");
         let plan = index(&d).plan_rename(&old, &d.path().join("new.md"));
-        assert_eq!(plan.apply().1, Vec::<PathBuf>::new());
+        assert_eq!(
+            plan.apply(&d.path().join("copies")).1,
+            Vec::<PathBuf>::new()
+        );
         assert_eq!(fs::read(a).unwrap(), b"caf\xe9 [x](new.md)\r\n");
     }
 

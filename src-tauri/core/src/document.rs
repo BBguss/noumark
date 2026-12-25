@@ -4,14 +4,15 @@
 use std::collections::hash_map::DefaultHasher;
 use std::fs::{self, File, OpenOptions};
 use std::hash::{Hash, Hasher};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
 
 use crate::error;
+use crate::fsutil::{create_new, fill, now_ms, short_name, temp_path, write_atomic};
 use crate::paths::workspace_root;
 use crate::text::{decode, encode, Encoding};
 
@@ -88,11 +89,16 @@ pub fn read(path: &Path) -> io::Result<Document> {
 
 /// Saves `text`. `base` is the stamp of the version it was made from, or `None`
 /// if the file is expected not to exist.
+///
+/// `copies` is a folder of the app. It holds the text while a file is written
+/// whose own folder takes no new files. [`error::copy_of`] tells where the
+/// complete text is after an error.
 pub fn save(
     path: &Path,
     text: &str,
     encoding: Encoding,
     base: Option<&str>,
+    copies: &Path,
 ) -> io::Result<Outcome> {
     let bytes = match encode(text, encoding) {
         Ok(bytes) => bytes,
@@ -122,7 +128,7 @@ pub fn save(
         (None, Some(_)) => return Ok(Outcome::Missing),
         _ => {}
     }
-    write(path, &bytes)?;
+    write(path, &bytes, copies, replace)?;
     Ok(saved)
 }
 
@@ -147,105 +153,157 @@ pub fn save_copy(path: &Path, text: &str, encoding: Encoding, label: &str) -> io
             format!(" {n}")
         };
         let copy = path.with_file_name(format!("{stem} ({label}{number}){ext}"));
-        match OpenOptions::new().write(true).create_new(true).open(&copy) {
-            Ok(mut f) => {
-                f.write_all(&bytes)?;
-                f.sync_all()?;
-                return Ok(copy);
-            }
+        match create_new(&copy, &bytes) {
+            Ok(()) => return Ok(copy),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
             Err(e) => return Err(e),
         }
     }
 }
 
-/// Replaces the content of a file in one step, so a crash or a full disk leaves
-/// the old version, never half of the new one.
-fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Replaces the content of a file. At every moment a complete version is on
+/// the disk, the old or the new one, whatever goes wrong.
+fn write(
+    path: &Path,
+    bytes: &[u8],
+    copies: &Path,
+    swap: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     // Write to the file a link points to; don't replace the link itself.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if !target.exists() {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target)?;
-        f.write_all(bytes)?;
-        return f.sync_all();
-    }
-    let Ok(temp) = write_temp(&target, bytes) else {
-        // No new files allowed in this folder.
-        return write_in_place(&target, bytes);
+    let Ok(meta) = fs::metadata(&target) else {
+        return create_new(&target, bytes);
     };
-    let done = replace(&target, &temp).or_else(|e| {
+    if meta.permissions().readonly() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let temp = temp_path(&target);
+    match OpenOptions::new().write(true).create_new(true).open(&temp) {
+        Ok(file) => fill(file, &temp, bytes)?,
+        Err(e) if no_new_files(&e) => return write_with_copy(&target, bytes, copies),
+        Err(e) => return Err(e),
+    }
+    let done = swap(&target, &temp).or_else(|e| {
         if target.exists() {
+            // Another program has the file open, but may let it be written to.
             write_in_place(&target, bytes)
         } else {
             // The old file is gone but the new one didn't take its name yet.
             fs::rename(&temp, &target).map_err(|_| e)
         }
     });
-    if done.is_ok() || target.exists() {
-        let _ = fs::remove_file(&temp);
+    settle(target, temp, done)
+}
+
+/// Whether the folder takes no new files, although a file in it may still be
+/// writable. Any other error, such as a full disk, is no reason to touch it.
+fn no_new_files(e: &io::Error) -> bool {
+    // What a network drive or the root of an old disk can answer instead.
+    const NETWORK_ACCESS_DENIED: i32 = 65;
+    const CANNOT_MAKE: i32 = 82;
+    e.kind() == io::ErrorKind::PermissionDenied
+        || cfg!(windows) && matches!(e.raw_os_error(), Some(NETWORK_ACCESS_DENIED | CANNOT_MAKE))
+}
+
+/// Writes to the file itself, with the new text safe in the folder `copies`.
+fn write_with_copy(target: &Path, bytes: &[u8], copies: &Path) -> io::Result<()> {
+    if free_space(target).is_some_and(|free| free < bytes.len() as u64) {
+        return Err(error::disk_full());
+    }
+    fs::create_dir_all(copies)?;
+    let copy = copies.join(format!("{}-{}", now_ms(), short_name(target)));
+    write_atomic(&copy, bytes)?;
+    settle(target.to_path_buf(), copy, write_in_place(target, bytes))
+}
+
+/// The end of a save for which the complete text is in `copy`. The copy goes
+/// when the file has the text. After an error it stays and the error names it;
+/// the next save of the file replaces it, so that retries don't pile up.
+fn settle(target: PathBuf, copy: PathBuf, done: io::Result<()>) -> io::Result<()> {
+    static KEPT: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    kept.retain(|(file, old)| {
+        let other = *file != target;
+        if !other {
+            let _ = fs::remove_file(old);
+        }
+        other
+    });
+    match done {
+        Ok(()) => {
+            let _ = fs::remove_file(copy);
+            Ok(())
+        }
+        Err(e) => {
+            kept.push((target, copy.clone()));
+            Err(error::with_copy(e, copy))
+        }
+    }
+}
+
+/// Only for when a complete copy of `bytes` is somewhere else on the disk.
+fn write_in_place(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    // Not `fs::write`: Windows refuses to "create" over a hidden file.
+    let mut file = OpenOptions::new().read(true).write(true).open(target)?;
+    let mut old = Vec::new();
+    file.read_to_end(&mut old)?;
+    let done = overwrite(&mut file, bytes);
+    if done.is_err() {
+        // The space it needs is still there.
+        let _ = overwrite(&mut file, &old);
     }
     done
 }
 
-fn write_temp(target: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let name = target.file_name().unwrap_or_default().to_string_lossy();
-    let temp = target.with_file_name(format!(".{name}.{}-{id}.tmp", std::process::id()));
-    let result = File::create(&temp).and_then(|mut f| {
-        f.write_all(bytes)?;
-        f.sync_all()
-    });
-    if let Err(e) = result {
-        let _ = fs::remove_file(&temp);
-        return Err(e);
+fn overwrite(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+    let len = bytes.len() as u64;
+    if len > file.metadata()?.len() {
+        // Takes the space first: a full disk shows before anything is lost.
+        file.set_len(len)?;
     }
-    Ok(temp)
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(bytes)?;
+    file.set_len(len)?;
+    file.sync_all()
 }
 
-fn write_in_place(target: &Path, bytes: &[u8]) -> io::Result<()> {
-    // Not `fs::write`: Windows refuses to "create" over a hidden file.
-    let mut f = OpenOptions::new().write(true).truncate(true).open(target)?;
-    f.write_all(bytes)?;
-    f.sync_all()
+#[cfg(windows)]
+fn wide(p: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    p.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+/// Bytes the user can still write on the disk of a file, if that is known.
+#[cfg(windows)]
+fn free_space(file: &Path) -> Option<u64> {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    // A network share needs the separator at the end.
+    let dir = wide(&file.parent()?.join(""));
+    let mut free = 0;
+    // SAFETY: the path is NUL-terminated and outlives the call, `free` is a
+    // valid place for the answer, and the other two pointers are optional.
+    let ok = unsafe { GetDiskFreeSpaceExW(dir.as_ptr(), &mut free, null_mut(), null_mut()) };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(not(windows))]
+fn free_space(_: &Path) -> Option<u64> {
+    None
 }
 
 /// Puts `temp` in the place of `target`. ReplaceFileW keeps the attributes,
 /// permissions, creation time and alternate streams of the file it replaces.
 #[cfg(windows)]
 fn replace(target: &Path, temp: &Path) -> io::Result<()> {
-    use std::ffi::c_void;
-    use std::os::windows::ffi::OsStrExt;
-    use std::ptr::null_mut;
+    use std::ptr::null;
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
 
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn ReplaceFileW(
-            replaced: *const u16,
-            replacement: *const u16,
-            backup: *const u16,
-            flags: u32,
-            exclude: *mut c_void,
-            reserved: *mut c_void,
-        ) -> i32;
-    }
-    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
     let (target, temp) = (wide(target), wide(temp));
-    // SAFETY: both paths are NUL-terminated and outlive the call; the optional
-    // pointers are null.
-    let ok = unsafe {
-        ReplaceFileW(
-            target.as_ptr(),
-            temp.as_ptr(),
-            std::ptr::null(),
-            0,
-            null_mut(),
-            null_mut(),
-        )
-    };
+    // SAFETY: both paths are NUL-terminated and outlive the call; the other
+    // pointers are optional.
+    let ok = unsafe { ReplaceFileW(target.as_ptr(), temp.as_ptr(), null(), 0, null(), null()) };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -269,6 +327,44 @@ mod tests {
         matches!(o, Outcome::Saved { .. })
     }
 
+    /// Saves with a folder for copies that must end up empty.
+    fn save(p: &Path, text: &str, encoding: Encoding, base: Option<&str>) -> io::Result<Outcome> {
+        let app = TestDir::new();
+        let done = super::save(p, text, encoding, base, app.path());
+        assert_eq!(names(app.path()), [""; 0]);
+        done
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn lock(p: &Path, locked: bool) {
+        let mut perm = fs::metadata(p).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(locked);
+        fs::set_permissions(p, perm).unwrap();
+    }
+
+    /// The folder takes no new files. False when that doesn't bind this user.
+    #[cfg(unix)]
+    fn close(dir: &Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+        File::create(dir.join("probe")).is_err()
+    }
+
+    #[cfg(unix)]
+    fn open_again(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     #[test]
     fn saves_on_top_of_the_version_it_was_made_from() {
         let t = TestDir::new();
@@ -280,8 +376,11 @@ mod tests {
         assert_eq!(fs::read(&p).unwrap(), b"two\n");
         assert_eq!(read(&p).unwrap().stamp, stamp);
         assert!(is_saved(&save(&p, "three\n", UTF8, Some(&stamp)).unwrap()));
-        let left: Vec<_> = fs::read_dir(t.path()).unwrap().collect();
-        assert_eq!(left.len(), 1, "a temporary file was left behind");
+        assert_eq!(
+            names(t.path()),
+            ["a.md"],
+            "a temporary file was left behind"
+        );
     }
 
     #[test]
@@ -343,13 +442,14 @@ mod tests {
         assert_eq!(read(&p).unwrap().read_only, Some(ReadOnly::Undecodable));
         let p = t.file("b.md", "text");
         assert_eq!(read(&p).unwrap().read_only, None);
-        let mut perm = fs::metadata(&p).unwrap().permissions();
-        perm.set_readonly(true);
-        fs::set_permissions(&p, perm.clone()).unwrap();
-        assert_eq!(read(&p).unwrap().read_only, Some(ReadOnly::Attribute));
-        #[allow(clippy::permissions_set_readonly_false)]
-        perm.set_readonly(false); // so Windows lets the test folder go
-        fs::set_permissions(&p, perm).unwrap();
+        lock(&p, true);
+        let doc = read(&p).unwrap();
+        assert_eq!(doc.read_only, Some(ReadOnly::Attribute));
+        let e = save(&p, "other", UTF8, Some(&doc.stamp)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&p).unwrap(), b"text");
+        assert_eq!(names(t.path()), ["a.md", "b.md"]);
+        lock(&p, false); // so Windows lets the test folder go
     }
 
     #[cfg(unix)]
@@ -369,6 +469,173 @@ mod tests {
             fs::metadata(&real).unwrap().permissions().mode() & 0o777,
             0o640
         );
+    }
+
+    const OLD: &[u8] = &[b'o'; 9_000];
+    const NEW: &[u8] = &[b'n'; 65_536];
+
+    /// A limit on the size of files stands in for the full disk. It counts for
+    /// the whole process, so the test starts itself again with that limit.
+    #[cfg(unix)]
+    #[test]
+    fn a_full_disk_leaves_the_old_version() {
+        const NAME: &str = "document::tests::a_full_disk_leaves_the_old_version";
+        if std::env::var_os("NOUMARK_FULL_DISK").is_none() {
+            let out = std::process::Command::new("sh")
+                .args(["-c", "trap '' XFSZ; ulimit -f 30; exec \"$0\" \"$@\""])
+                .arg(std::env::current_exe().unwrap())
+                .args(["--exact", NAME, "--nocapture"])
+                .env("NOUMARK_FULL_DISK", "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            let errors = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                out.status.success() && text.contains("1 passed"),
+                "{text}{errors}"
+            );
+            return;
+        }
+        let new = String::from_utf8(NEW.to_vec()).unwrap();
+        let t = TestDir::new();
+        let p = t.file("a.md", OLD);
+        assert!(fs::write(t.path().join("probe"), NEW).is_err(), "no limit");
+        fs::remove_file(t.path().join("probe")).unwrap();
+        let base = read(&p).unwrap().stamp;
+
+        let e = save(&p, &new, UTF8, Some(&base)).unwrap_err();
+        assert_eq!(error::copy_of(&e), None);
+        assert!(save(&t.path().join("new.md"), &new, UTF8, None).is_err());
+        assert!(save_copy(&p, &new, UTF8, "copy").is_err());
+        assert!(write_atomic(&p, NEW).is_err());
+        assert!(write_in_place(&p, NEW).is_err());
+        assert_eq!(fs::read(&p).unwrap(), OLD);
+        assert_eq!(names(t.path()), ["a.md"]);
+
+        // Without room for the copy, the file itself isn't touched.
+        if close(t.path()) {
+            assert!(save(&p, &new, UTF8, Some(&base)).is_err());
+            assert_eq!(fs::read(&p).unwrap(), OLD);
+        }
+        open_again(t.path());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_without_write_access_still_takes_a_save() {
+        let (t, app) = (TestDir::new(), TestDir::new());
+        let copies = app.path().join("copies");
+        let p = t.file("a.md", OLD);
+        if !close(t.path()) {
+            return open_again(t.path());
+        }
+        let mut base = read(&p).unwrap().stamp;
+        // Longer and shorter than before.
+        for text in ["n".repeat(65_536), "n".into()] {
+            let done = super::save(&p, &text, UTF8, Some(&base), &copies).unwrap();
+            let Outcome::Saved { stamp } = done else {
+                panic!("not saved");
+            };
+            base = stamp;
+            assert_eq!(fs::read_to_string(&p).unwrap(), text);
+            assert_eq!(names(&copies), [""; 0]);
+        }
+        // Nowhere to keep a copy: the file stays as it is.
+        let no_folder = app.file("file", "");
+        assert!(super::save(&p, "x", UTF8, Some(&base), &no_folder).is_err());
+        assert_eq!(fs::read(&p).unwrap(), b"n");
+
+        // The file refuses as well: the copy stays, and only the latest one.
+        let locked = |_: &Path, _: &Path| -> io::Result<()> { unreachable!() };
+        for text in ["one", "two"] {
+            use std::os::unix::fs::PermissionsExt;
+            // Writable for others only, so not a "read-only" file.
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o446)).unwrap();
+            let e = write(&p, text.as_bytes(), &copies, locked).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+            let copy = error::copy_of(&e).unwrap();
+            assert_eq!(fs::read_to_string(copy).unwrap(), text);
+            assert!(copy.starts_with(&copies) && copy.to_string_lossy().ends_with("-a.md"));
+            assert_eq!(names(&copies).len(), 1);
+            assert_eq!(fs::read(&p).unwrap(), b"n");
+        }
+        open_again(t.path());
+    }
+
+    #[test]
+    fn a_failing_swap_loses_nothing() {
+        let (t, app) = (TestDir::new(), TestDir::new());
+        let p = t.file("a.md", OLD);
+        let refused = || io::Error::other("refused");
+        let write = |bytes: &[u8], swap: &dyn Fn(&Path)| {
+            write(&p, bytes, app.path(), |target, temp| {
+                assert_eq!(fs::read(temp).unwrap(), bytes);
+                swap(target);
+                Err(refused())
+            })
+        };
+        // The file can't be replaced, only written to.
+        write(NEW, &|_| {}).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), NEW);
+        write(b"short", &|_| {}).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"short");
+        // Windows removed the old file and then failed to rename the new one.
+        write(NEW, &|target| fs::remove_file(target).unwrap()).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), NEW);
+        assert_eq!(names(t.path()), ["a.md"]);
+
+        // It can't be written to either: the complete text stays next to it.
+        for text in ["one", "two"] {
+            let Err(e) = write(text.as_bytes(), &|target| lock(target, true)) else {
+                return lock(&p, false); // this user may write to any file
+            };
+            lock(&p, false);
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(
+                fs::read_to_string(error::copy_of(&e).unwrap()).unwrap(),
+                text
+            );
+            assert_eq!(fs::read(&p).unwrap(), NEW);
+            assert_eq!(names(t.path()).len(), 2);
+        }
+        write(b"three", &|_| {}).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"three");
+        assert_eq!(names(t.path()), ["a.md"]);
+        assert_eq!(names(app.path()), [""; 0]);
+    }
+
+    /// 1 lets others read, 2 write and 4 delete or replace the file.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_another_program_holds_open() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = TestDir::new();
+        let p = t.file("a.md", "one");
+        let base = read(&p).unwrap().stamp;
+        let hold = |share| OpenOptions::new().read(true).share_mode(share).open(&p);
+
+        let held = hold(1).unwrap();
+        let e = save(&p, "two", UTF8, Some(&base)).unwrap_err();
+        assert_eq!(fs::read(&p).unwrap(), b"one");
+        assert_eq!(fs::read(error::copy_of(&e).unwrap()).unwrap(), b"two");
+        assert!(error::from_io(&e).starts_with("kept:"));
+        drop(held);
+
+        let held = hold(1 | 2).unwrap();
+        assert!(is_saved(&save(&p, "two", UTF8, Some(&base)).unwrap()));
+        drop(held);
+        assert_eq!(fs::read(&p).unwrap(), b"two");
+        assert_eq!(names(t.path()), ["a.md"]);
+        assert!(free_space(&p).unwrap() > 0);
+    }
+
+    #[test]
+    fn long_names_can_be_saved() {
+        let t = TestDir::new();
+        let p = t.file(&format!("{}.md", "a".repeat(240)), "one");
+        let base = read(&p).unwrap().stamp;
+        assert!(is_saved(&save(&p, "two", UTF8, Some(&base)).unwrap()));
+        assert_eq!(fs::read(&p).unwrap(), b"two");
     }
 
     #[test]
