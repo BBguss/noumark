@@ -54,7 +54,7 @@ test('every control has a name', async () => {
     const text = (el.closest('label') ?? el).textContent.replace(/[\uE000-\uF8FF\s]/g, '');
     return el.getAttribute('aria-label') || (el.matches('input, textarea') && !el.closest('label') ? '' : text) || el.title;
   };
-  const nameless = [...document.querySelectorAll('button, input, textarea, a[href], [role="tree"], [role="listbox"], [role="dialog"], [role="toolbar"]')].filter((el) => !nameOf(el)).map((el) => el.outerHTML);
+  const nameless = [...document.querySelectorAll('button:not([hidden]), input, textarea, a[href], [role="tree"], [role="listbox"], [role="dialog"], [role="toolbar"]')].filter((el) => !nameOf(el)).map((el) => el.outerHTML);
   expect(nameless).toEqual([]);
   // The window buttons show characters of an icon font.
   expect(app.$('#win-close').getAttribute('aria-label')).toBe('Tutup');

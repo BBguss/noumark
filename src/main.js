@@ -20,6 +20,7 @@ import { closeSettings, toggleSettings } from './settings.js';
 import { state } from './state.js';
 import { t } from './strings.js';
 import { refreshTree, renderTree, toggleDir, treeKey } from './tree.js';
+import { RELEASE_PAGE, checkForUpdate } from './updates.js';
 import { showWelcome } from './welcome.js';
 import './style.css';
 
@@ -135,6 +136,7 @@ $('#btn-forward').addEventListener('click', goForward);
 $('#btn-theme').addEventListener('click', cycleTheme);
 $('#btn-settings').addEventListener('click', toggleSettings);
 $('#st-width').addEventListener('click', cycleWidth);
+$('#st-update').addEventListener('click', () => invoke('open_external', { target: RELEASE_PAGE }));
 $('#btn-palette').addEventListener('click', () => openPalette());
 $('#btn-mode').addEventListener('click', () => (state.path ? setMode(state.mode === 'edit' ? 'read' : 'edit') : pickFile()));
 
@@ -304,6 +306,7 @@ async function init() {
     console.error(e);
     if (!state.path) showWelcome();
   }
+  checkForUpdate();
 }
 
 init();

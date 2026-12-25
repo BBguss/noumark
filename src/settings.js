@@ -6,10 +6,11 @@ import { widthLabel, setWidth, setPref } from './layout.js';
 import { DEFAULTS, prefs } from './prefs.js';
 import { t, LANGS } from './strings.js';
 import { LIGHT, DARK, ACCENTS, FONTS, WIDTHS, WIDTH_MIN, WIDTH_MAX } from './theme.js';
+import { checkForUpdate } from './updates.js';
 
 function resetPrefs() {
-  // Zoom and language stay: resetting the look should not change either.
-  const { zoom, lang, theme, ...rest } = DEFAULTS;
+  // These stay: resetting the look should not change them.
+  const { zoom, lang, updates, theme, ...rest } = DEFAULTS;
   setPref('theme', theme, rest);
   toast(t('settings.resetDone'));
 }
@@ -71,6 +72,11 @@ function buildSettings() {
       <section>
         <h3>${t('settings.language')}</h3>
         ${seg('lang', Object.entries(LANGS), t('settings.language'))}
+      </section>
+      <section>
+        <h3>${t('settings.updates')}</h3>
+        ${toggle('updates', t('settings.updatesCheck'))}
+        <p class="set-hint">${t('settings.updatesHint')}</p>
       </section>
     </div>
     <footer class="set-foot"><button class="btn sm" data-reset>${icon('reload', 14)}${t('settings.reset')}</button></footer>`;
@@ -152,5 +158,8 @@ $('#settings').addEventListener('input', (e) => {
   }
 });
 $('#settings').addEventListener('change', (e) => {
-  if (e.target.dataset.check) setPref(e.target.dataset.check, e.target.checked);
+  const { check } = e.target.dataset;
+  if (!check) return;
+  setPref(check, e.target.checked);
+  if (check === 'updates') checkForUpdate({ now: true });
 });
