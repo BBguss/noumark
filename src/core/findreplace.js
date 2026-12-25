@@ -127,7 +127,9 @@ export function applyToTextarea(ta, next, selection) {
   if (start !== end || text) {
     ta.focus();
     ta.setSelectionRange(start, end);
-    const typed = text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete');
+    // Typing works line by line, so a long text would block the window.
+    const long = text.length > 200_000 || text.split('\n', 2001).length > 2000;
+    const typed = long ? false : text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete');
     if (!typed || ta.value !== next) {
       ta.value = next;
       ta.dispatchEvent(new Event('input', { bubbles: true }));

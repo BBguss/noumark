@@ -24,6 +24,7 @@ function stubBrowser() {
   globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
   globalThis.ResizeObserver ??= class {
     observe() {}
+    disconnect() {}
   };
   globalThis.CSS ??= {};
   CSS.escape ??= (s) => String(s).replace(/[^\w-]/g, '\\$&');
@@ -72,6 +73,8 @@ function forgetEarlierApps() {
 export async function bootApp({ files = {}, open, prefs = {}, commands = {}, drafts: kept = [], keepStorage = false } = {}) {
   stubBrowser();
   forgetEarlierApps();
+  // What the last app was still loading would get in the way of the next one.
+  await vi.dynamicImportSettled();
   vi.resetModules();
   if (!keepStorage) localStorage.clear();
   for (const [k, v] of Object.entries(prefs)) localStorage.setItem(`noumark.${k}`, JSON.stringify(v));
@@ -193,7 +196,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
   await import('../../src/main.js');
   const { state } = await import('../../src/state.js');
   const $ = (s) => document.querySelector(s);
-  await until(() => (open && files[open] !== undefined ? state.path && $('#doc').childElementCount : state.path || state.untitled !== null || $('#app').classList.contains('welcome')), 'the app to start');
+  await until(() => (open && files[open] !== undefined ? state.path && ($('#doc').childElementCount || !files[open]) : state.path || state.untitled !== null || $('#app').classList.contains('welcome')), 'the app to start');
 
   return {
     $,

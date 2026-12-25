@@ -144,19 +144,22 @@ function stepHistory(from, to, nothing) {
 export const undo = () => stepHistory(state.undo, state.redo, 'undo.nothing');
 export const redo = () => stepHistory(state.redo, state.undo, 'redo.nothing');
 
+/** Asks for an image file. Resolves to its path, or null. */
+export const pickImage = () =>
+  openDialog({
+    multiple: false,
+    directory: false,
+    defaultPath: state.path ? dirname(state.path) : undefined,
+    filters: [{ name: t('open.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'avif'] }],
+  }).catch(() => null);
+
 export const fmtbar = createFormatBar({
   docEl,
   enabled: () => state.mode === 'read' && isOpen() && !state.blockEdit && !state.readOnly,
   getSource: () => state.source,
   commit: (next) => commitSource(next),
   docDir: () => state.path && dirname(state.path),
-  pickImage: () =>
-    openDialog({
-      multiple: false,
-      directory: false,
-      defaultPath: state.path ? dirname(state.path) : undefined,
-      filters: [{ name: t('open.images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'avif'] }],
-    }).catch(() => null),
+  pickImage,
   editBlock: (el) => startBlockEdit(el),
   toast,
 });

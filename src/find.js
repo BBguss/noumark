@@ -1,19 +1,41 @@
-// Find in document.
+// Find in the document: on the page while reading, in the Markdown while
+// editing. Replacing works in the Markdown, so it opens the editor.
 
-import { $, borrowFocus, docEl, scroller, smooth } from './dom.js';
-import { isOpen } from './state.js';
+import { history } from './core/api.js';
+import { applyToTextarea, compile, findAll, nearest, replaceAll, replaceNext } from './core/findreplace.js';
+import { $, borrowFocus, docEl, scroller, smooth, sourceEl, toast } from './dom.js';
+import { setMode } from './layout.js';
+import { clearSource, sourceRanges } from './source-marks.js';
+import { isOpen, state } from './state.js';
 import { t } from './strings.js';
 
-const find = { ranges: [], idx: 0, leave: null };
+const find = {
+  hits: [], // Ranges on the page, or { start, end } in the Markdown
+  marks: [], // the same as Ranges
+  more: false,
+  idx: 0,
+  from: 0, // where to start looking in the Markdown
+  caseSensitive: false,
+  replace: false,
+  leave: null,
+};
 
-export function openFind() {
+const editing = () => state.mode === 'edit';
+const query = () => ({ text: $('#find-input').value, caseSensitive: find.caseSensitive });
+const isShown = () => !$('#findbar').hidden;
+
+/** @param {{replace?: boolean}} [o]  shows the second row, for replacing */
+export function openFind({ replace = false } = {}) {
   if (!isOpen()) return;
-  const bar = $('#findbar');
   const input = $('#find-input');
-  const sel = window.getSelection()?.toString();
+  const { selectionStart, selectionEnd, value } = sourceEl;
+  const sel = editing() ? value.slice(selectionStart, selectionEnd) : window.getSelection()?.toString();
   if (sel && sel.length < 80 && !sel.includes('\n')) input.value = sel;
-  if (bar.hidden) {
-    bar.hidden = false;
+  if (replace && !editing()) setMode('edit');
+  if (replace) find.replace = true;
+  find.from = sourceEl.selectionStart;
+  if (!isShown()) {
+    $('#findbar').hidden = false;
     find.leave = borrowFocus(input);
   } else input.focus();
   input.select();
@@ -21,52 +43,142 @@ export function openFind() {
 }
 
 export function closeFind() {
-  if ($('#findbar').hidden) return;
+  if (!isShown()) return;
   $('#findbar').hidden = true;
+  find.replace = false;
+  find.hits = [];
+  find.marks = [];
   CSS.highlights?.clear();
-  find.leave();
+  clearSource();
+  if (editing()) sourceEl.focus(); // the match is selected there
+  else find.leave();
 }
 
-export function runFind(jump = true) {
-  const q = $('#find-input').value.toLowerCase();
-  find.ranges = [];
-  CSS.highlights?.clear();
-  if (q) {
-    const walker = document.createTreeWalker(docEl, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const n = walker.currentNode;
-      const text = n.data.toLowerCase();
-      for (let i = text.indexOf(q); i !== -1; i = text.indexOf(q, i + q.length)) {
-        const r = new Range();
-        r.setStart(n, i);
-        r.setEnd(n, i + q.length);
-        find.ranges.push(r);
-      }
+/** Everything on the page that matches. */
+function pageRanges(q) {
+  const re = compile(q);
+  const ranges = [];
+  const walker = document.createTreeWalker(docEl, NodeFilter.SHOW_TEXT);
+  while (re && walker.nextNode()) {
+    const node = walker.currentNode;
+    for (const m of node.data.matchAll(re)) {
+      const r = new Range();
+      r.setStart(node, m.index);
+      r.setEnd(node, m.index + m[0].length);
+      ranges.push(r);
     }
   }
-  if (find.ranges.length && CSS.highlights) CSS.highlights.set('find', new Highlight(...find.ranges));
-  find.idx = Math.min(find.idx, Math.max(0, find.ranges.length - 1));
-  if (jump) find.idx = 0;
+  return ranges;
+}
+
+function highlight(name, ranges) {
+  if (!CSS.highlights) return;
+  const all = new Highlight();
+  for (const r of ranges) all.add(r);
+  CSS.highlights.set(name, all);
+}
+
+/** `jump` goes to the first match; without it the current one stays, as after an edit. */
+export function runFind(jump = true) {
+  const q = query();
+  CSS.highlights?.clear();
+  const page = pageRanges(q);
+  if (editing()) {
+    const { matches, more } = findAll(sourceEl.value, q);
+    Object.assign(find, { hits: matches, more, marks: sourceRanges(matches) });
+  } else {
+    Object.assign(find, { hits: page, more: false, marks: page });
+    clearSource();
+  }
+  highlight('find', editing() ? [...find.marks, ...page] : page);
+  if (jump) find.idx = editing() ? Math.max(0, nearest(find.hits, find.from)) : 0;
+  find.idx = Math.min(find.idx, Math.max(0, find.hits.length - 1));
+  showControls();
   showMatch(jump);
 }
 
+function showControls() {
+  const replacing = find.replace && editing();
+  $('#replace-row').hidden = !replacing;
+  $('#find-toggle').classList.toggle('on', replacing);
+  $('#find-toggle').setAttribute('aria-pressed', replacing);
+  $('#find-case').classList.toggle('on', find.caseSensitive);
+  $('#find-case').setAttribute('aria-pressed', find.caseSensitive);
+  for (const id of ['#replace-one', '#replace-all']) $(id).disabled = !find.hits.length || sourceEl.readOnly;
+}
+
 function showMatch(scroll = true) {
-  const n = find.ranges.length;
-  $('#find-count').textContent = $('#find-input').value ? (n ? `${find.idx + 1} / ${n}` : t('find.none')) : '';
+  const n = find.hits.length;
+  $('#find-count').textContent = $('#find-input').value ? (n ? `${find.idx + 1} / ${n}${find.more ? '+' : ''}` : t('find.none')) : '';
   if (!n) return;
-  const r = find.ranges[find.idx];
-  CSS.highlights?.set('find-current', new Highlight(r));
-  if (scroll) {
-    const rect = r.getBoundingClientRect();
-    const sr = scroller.getBoundingClientRect();
-    if (rect.top < sr.top + 60 || rect.bottom > sr.bottom - 60) {
-      scroller.scrollTo({ top: scroller.scrollTop + rect.top - sr.top - sr.height / 3, behavior: smooth() });
-    }
+  const mark = find.marks[find.idx];
+  highlight('find-current', [mark]);
+  if (!scroll) return;
+  if (editing()) {
+    const { start, end } = find.hits[find.idx];
+    find.from = start;
+    sourceEl.setSelectionRange(start, end);
+  }
+  const view = editing() ? sourceEl : scroller;
+  const at = mark.getBoundingClientRect();
+  const box = view.getBoundingClientRect();
+  if (at.top < box.top + 60 || at.bottom > box.bottom - 60) {
+    view.scrollTo({ top: view.scrollTop + at.top - box.top - box.height / 3, behavior: smooth() });
   }
 }
 
 export function stepFind(d) {
-  if (!find.ranges.length) return;
-  find.idx = (find.idx + d + find.ranges.length) % find.ranges.length;
+  if (!find.hits.length) return;
+  find.idx = (find.idx + d + find.hits.length) % find.hits.length;
   showMatch();
 }
+
+export function toggleCase() {
+  find.caseSensitive = !find.caseSensitive;
+  runFind();
+}
+
+export function toggleReplace() {
+  if (find.replace && editing()) {
+    find.replace = false;
+    showControls();
+    return $('#find-input').focus();
+  }
+  openFind({ replace: true });
+  $('#replace-input').focus();
+}
+
+/** Puts a new text in the editor; the keys keep working where they were. */
+function change(text, selection) {
+  const before = document.activeElement;
+  applyToTextarea(sourceEl, text, selection);
+  if (before !== sourceEl) before.focus({ preventScroll: true });
+}
+
+export function replaceOne() {
+  const hit = find.hits[find.idx];
+  if (!hit || sourceEl.readOnly) return;
+  const { text, selection } = replaceNext(sourceEl.value, query(), $('#replace-input').value, hit.start, hit.end);
+  change(text, selection);
+  find.from = selection[0];
+  runFind();
+}
+
+export function replaceEvery() {
+  if (!find.hits.length || sourceEl.readOnly) return;
+  const { text, count } = replaceAll(sourceEl.value, query(), $('#replace-input').value);
+  // A version of its own, so that the step can be taken back later too.
+  if (state.path) history.save(state.path, state.source, null, true).catch(console.error);
+  change(text, [sourceEl.selectionStart, sourceEl.selectionStart]);
+  runFind(false);
+  toast(t('find.replaced', { n: count }));
+}
+
+let later;
+sourceEl.addEventListener('input', () => {
+  if (!isShown()) return;
+  clearTimeout(later);
+  // Marking a long text again after every key would slow down typing.
+  if (sourceEl.value.length < 100_000) runFind(false);
+  else later = setTimeout(() => isShown() && runFind(false), 250);
+});

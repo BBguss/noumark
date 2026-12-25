@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The files in the sidebar have a menu: new file, new folder, rename (`F2`) and move to the Recycle Bin (`Del`). When other files link to a renamed file, Noumark offers to update those links.
 - Search in the whole folder (`Ctrl+Shift+F`), in the sidebar. A click on a result opens the file at that line.
 - Links, in the sidebar: which files link to the open one, and every link in the folder that leads nowhere. A missing page can be created from there.
+- Find in the source editor: matches are marked in the Markdown, with or without case. Replace one or all of them (Ctrl+H); a version of the text is kept before "Replace all".
+- Type / in the source editor to insert headings, lists, notes, tables, diagrams and more, and [[ to link to another page.
+- Paste an address over selected text to make a link, copied cells to make a table, and formatted text to get Markdown. Ctrl+Shift+V pastes only the text.
+- Paste or drop pictures into the source editor: they are stored in "assets" next to the document and linked.
 
 ### Changed
 
@@ -27,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - "Editing" and "Saved" moved from the title bar to the status bar.
 - Files opened from Explorer or dropped on the window open in a tab of their own; several files can be dropped or picked at once.
 - Small text has more contrast in all light themes.
+- Spelling is checked while editing.
 
 ### Security
 

@@ -70,7 +70,7 @@
 
         <main id="main">
           <div id="editor-pane">
-            <textarea id="source" spellcheck="false" data-i18n-label="editor.source" data-i18n-placeholder="editor.placeholder" placeholder="Start writing…"></textarea>
+            <textarea id="source" spellcheck="true" data-i18n-label="editor.source" data-i18n-placeholder="editor.placeholder" placeholder="Start writing, or press / to insert something"></textarea>
           </div>
           <div id="scroller" tabindex="-1">
             <article id="doc" class="markdown"></article>
@@ -110,12 +110,22 @@
     </div>
 
     <div id="findbar" hidden>
-      <span data-icon="search" data-size="15"></span>
-      <input id="find-input" spellcheck="false" data-i18n-placeholder="find.placeholder" placeholder="Find in document" />
-      <span id="find-count" role="status"></span>
-      <button class="icon-btn sm" id="find-prev" data-icon="up" data-size="15" data-i18n-title="find.previous" title="Previous (Shift+Enter)"></button>
-      <button class="icon-btn sm" id="find-next" data-icon="down" data-size="15" data-i18n-title="find.next" title="Next (Enter)"></button>
-      <button class="icon-btn sm" id="find-close" data-icon="x" data-size="15" data-i18n-title="find.close" title="Close (Esc)"></button>
+      <div class="find-row">
+        <span data-icon="search" data-size="15"></span>
+        <input id="find-input" spellcheck="false" data-i18n-placeholder="find.placeholder" placeholder="Find in document" />
+        <span id="find-count" role="status"></span>
+        <button class="case-btn" id="find-case" data-i18n-title="search.case" title="Match case" aria-pressed="false">Aa</button>
+        <button class="icon-btn sm" id="find-prev" data-icon="up" data-size="15" data-i18n-title="find.previous" title="Previous (Shift+Enter)"></button>
+        <button class="icon-btn sm" id="find-next" data-icon="down" data-size="15" data-i18n-title="find.next" title="Next (Enter)"></button>
+        <button class="icon-btn sm" id="find-toggle" data-icon="replace" data-size="15" data-i18n-title="find.replaceKey" title="Replace (Ctrl+H)" aria-pressed="false" aria-controls="replace-row"></button>
+        <button class="icon-btn sm" id="find-close" data-icon="x" data-size="15" data-i18n-title="find.close" title="Close (Esc)"></button>
+      </div>
+      <div class="find-row two" id="replace-row" hidden>
+        <span data-icon="replace" data-size="15"></span>
+        <input id="replace-input" spellcheck="false" data-i18n-placeholder="find.with" data-i18n-label="find.with" placeholder="Replace with" />
+        <button class="text-btn" id="replace-one" data-i18n="find.replace">Replace</button>
+        <button class="text-btn" id="replace-all" data-i18n="find.replaceAll">Replace all</button>
+      </div>
     </div>
 
     <div id="settings" hidden>

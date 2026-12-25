@@ -8,9 +8,9 @@ import { win, $, app, docEl, focusDocument, scroller, sourceEl, toast } from './
 import { startBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
 import { initFileMenus } from './fileops.js';
 import { openFiles, pickFile, saveAs } from './files.js';
-import { openFind, closeFind, runFind, stepFind } from './find.js';
+import { openFind, closeFind, replaceEvery, replaceOne, runFind, stepFind, toggleCase, toggleReplace } from './find.js';
 import { hydrateIcons } from './icons.js';
-import { setMode, applyShellStrings, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
+import { setMode, editorTools, applyShellStrings, applyLayout, setZoom, cycleWidth, stepWidth, applyTheme, cycleTheme, initResizer, toggleFocus, toggleSidebar, toggleOutline } from './layout.js';
 import { goBack, goForward, scrollToId, handleLink, followWiki } from './navigation.js';
 import { onScroll } from './outline.js';
 import { palette, openPalette, closePalette, updatePalette, drawPalette, runPaletteItem } from './palette.js';
@@ -219,6 +219,16 @@ $('#find-input').addEventListener('keydown', (e) => {
 $('#find-prev').addEventListener('click', () => stepFind(-1));
 $('#find-next').addEventListener('click', () => stepFind(1));
 $('#find-close').addEventListener('click', closeFind);
+$('#find-case').addEventListener('click', toggleCase);
+$('#find-toggle').addEventListener('click', toggleReplace);
+$('#replace-one').addEventListener('click', replaceOne);
+$('#replace-all').addEventListener('click', replaceEvery);
+$('#replace-input').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  if (e.ctrlKey) replaceEvery();
+  else replaceOne();
+});
 
 document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -246,6 +256,7 @@ document.addEventListener('keydown', (e) => {
   if (ctrl && k === '[') return e.preventDefault(), stepWidth(-1);
   if (ctrl && k === ']') return e.preventDefault(), stepWidth(1);
   if (ctrl && k === 'f') return e.preventDefault(), e.shiftKey ? searchSide() : openFind();
+  if (ctrl && k === 'h') return e.preventDefault(), openFind({ replace: true });
   if (ctrl && k === '.') return e.preventDefault(), toggleFocus();
   if (ctrl && k === 's') return e.preventDefault(), e.shiftKey ? saveAs() : saveNow();
   if (ctrl && (k === '=' || k === '+')) return e.preventDefault(), setZoom(prefs.zoom + 10);
@@ -315,13 +326,15 @@ async function init() {
       changeTimer = setTimeout(reloadFromDisk, 120);
     });
     getCurrentWebview().onDragDropEvent((e) => {
-      const { type } = e.payload;
+      const { type, paths, position } = e.payload;
       app.classList.toggle('dragging', type === 'enter' || type === 'over');
-      if (type === 'drop') {
-        const files = e.payload.paths.filter((x) => MD_RE.test(x) || /\.txt$/i.test(x));
-        if (files.length) openFiles(files);
-        else toast(t('open.dropOther'));
-      }
+      const files = paths?.filter((x) => MD_RE.test(x) || /\.txt$/i.test(x));
+      if (type === 'enter') $('#drop-overlay div').textContent = t(state.mode === 'edit' && !files.length ? 'open.dropInsert' : 'open.drop');
+      if (type !== 'drop') return;
+      if (files.length) return openFiles(files);
+      editorTools()
+        .then((m) => isOpen() && m.dropPictures(paths, position))
+        .then((done) => done || toast(t('open.dropOther')));
     });
 
     await start(await invoke('take_pending'));

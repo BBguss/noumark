@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { showSaveState } from './document.js';
 import { win, $, app, docEl, sourceEl, toast } from './dom.js';
 import { beginSession, commitBlockEdit, endSession, fmtbar } from './editing.js';
+import { runFind } from './find.js';
 import { icon } from './icons.js';
 import { onScroll } from './outline.js';
 import { THEMES, DEFAULTS, prefs, savePref } from './prefs.js';
@@ -18,6 +19,10 @@ import { paintTabs } from './tabbar.js';
 import { renderTree } from './tree.js';
 import { showWelcome } from './welcome.js';
 
+let tools = null;
+/** The helpers of the source editor. They take no time until it is first used. */
+export const editorTools = () => (tools ??= import('./source.js'));
+
 export function setMode(mode) {
   if (!isOpen()) return;
   if (state.blockEdit) commitBlockEdit();
@@ -29,6 +34,7 @@ export function setMode(mode) {
     sourceEl.value = state.source;
     sourceEl.focus();
     if (state.readOnly) toast(t(`readonly.${state.readOnly}`));
+    if (!$('#findbar').hidden) runFind(false);
   } else {
     endSession();
     renderDoc();
@@ -39,6 +45,8 @@ export function setMode(mode) {
 export function showMode() {
   const editing = state.mode === 'edit';
   app.classList.toggle('editing', editing);
+  tools?.then((m) => m.closeFloats());
+  if (editing) editorTools();
   const btn = $('#btn-mode');
   btn.disabled = !isOpen();
   btn.innerHTML = icon(editing ? 'read' : 'edit');
