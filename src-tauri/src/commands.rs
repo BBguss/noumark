@@ -13,7 +13,7 @@ use std::time::Duration;
 use noumark_core::check::{self, Checker, FileReport, Report};
 use noumark_core::drafts::{Draft, DraftInfo, Drafts};
 use noumark_core::files::{self, Renamed};
-use noumark_core::history::{self, History, Keep, Policy, Version};
+use noumark_core::history::{self, History, Keep, Policy, Saved, Version};
 use noumark_core::index::{self, Backlink, FileCount, LinkIndex};
 use noumark_core::jobs::Jobs;
 use noumark_core::paths::percent_decode;
@@ -102,7 +102,7 @@ pub async fn draft_discard(app: AppHandle, id: String) -> Res<()> {
 // ───────── version history ─────────
 
 /// `before` is what the file held before this save, and `keep` the settings for
-/// how much to store.
+/// how much to store. The answer tells what became of both texts.
 #[tauri::command]
 pub async fn history_save(
     app: AppHandle,
@@ -111,7 +111,7 @@ pub async fn history_save(
     before: Option<String>,
     manual: bool,
     keep: Keep,
-) -> Res<bool> {
+) -> Res<Saved> {
     run(app, move |f| {
         let now = fsutil::now_ms();
         f.history.set_keep(keep);
