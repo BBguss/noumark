@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
@@ -129,7 +129,9 @@ fn follow(mut real: PathBuf, path: &Path, may: &mut dyn FnMut(&str) -> bool) -> 
         if !may(&next.to_string_lossy()) {
             return None;
         }
-        let is_link = fs::symlink_metadata(&next).is_ok_and(|m| m.is_symlink());
+        // Windows takes "C:" alone for the folder the app was started in.
+        let drive = matches!(next.components().next_back(), Some(Component::Prefix(_)));
+        let is_link = !drive && fs::symlink_metadata(&next).is_ok_and(|m| m.is_symlink());
         if !is_link {
             real = next;
             continue;
