@@ -257,6 +257,30 @@ describe('a save that fails', () => {
     expect(saveState(app)).toBe('error');
   });
 
+  test('or does not come back keeps the text in a draft', async () => {
+    let arrive;
+    const app = await boot(TEXT, {
+      commands: {
+        save_document: ({ path, text }, disk) =>
+          new Promise((r) => {
+            arrive = () => (disk.set(path, text), r({ status: 'saved', stamp: 'x' }));
+          }),
+      },
+    });
+    const kept = () => [...app.drafts.values()].map((d) => [d.path, d.content]).join();
+    edit(app, 'mine\n');
+    save(app);
+    await until(() => arrive);
+    app.type(app.$('#source'), 'mine, and more\n');
+    await tick(1000);
+    app.type(app.$('#source'), 'mine, and even more\n');
+    await until(() => kept() === `${DOC},mine, and even more\n`, 'the draft');
+    arrive();
+    await until(() => app.onDisk(DOC) === 'mine\n');
+    await until(() => (arrive(), app.onDisk(DOC) === 'mine, and even more\n'));
+    await until(() => !app.drafts.size, 'the draft to go');
+  });
+
   test('does not lose the text when another file is opened', async () => {
     const { app, repair } = await locked();
     await until(() => app.$(`.t-file[data-path="${CSS.escape(OTHER)}"]`));

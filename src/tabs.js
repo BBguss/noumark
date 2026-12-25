@@ -4,7 +4,7 @@
 import { drafts, errorText } from './core/api.js';
 import * as D from './core/documents.js';
 import { createDraftKeeper, newDraftId, recoverable } from './core/drafts.js';
-import { fromDisk, isDirty, needsSaving, openFile, present, readFile, reloadFromDisk, setAside, settle } from './document.js';
+import { fromDisk, isDirty, isSaveSlow, needsSaving, openFile, present, readFile, reloadFromDisk, setAside, settle } from './document.js';
 import { scroller, sourceEl, toast } from './dom.js';
 import { scrollToId } from './navigation.js';
 import { basename } from './paths.js';
@@ -69,12 +69,12 @@ const keeper = createDraftKeeper({
 /**
  * Brings the tab and the draft in step with the open document. Runs after every
  * change of its text or save state. A draft exists only for text that isn't on
- * its way into the file: new documents, open questions, failed saves, and a
- * save that waits for the block being edited.
+ * its way into the file: new documents, open questions, failed or slow saves,
+ * and a save that waits for the block being edited.
  */
 export function track() {
   const dirty = isDirty();
-  if (dirty && (!state.path || state.paused || state.saveError || state.blockEdit)) {
+  if (dirty && (!state.path || state.paused || state.saveError || state.blockEdit || isSaveSlow())) {
     state.draft ??= newDraftId();
     const eol = typeof state.eols === 'string' ? state.eols : '\n';
     keeper.update({ id: state.draft, title: tabName(state), path: state.path, eol, content: state.source });

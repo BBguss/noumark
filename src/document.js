@@ -192,6 +192,23 @@ export function scheduleSave(immediate = false) {
 }
 
 let saving = null;
+let slow = false;
+/** Whether a save has not come back for a while, for example from a drive that is gone. */
+export const isSaveSlow = () => slow;
+
+/** Nothing else is saved until `work` is done. */
+function hold(work) {
+  const timer = setTimeout(() => {
+    slow = true;
+    track();
+  }, 1000);
+  saving = work.finally(() => {
+    clearTimeout(timer);
+    slow = false;
+    saving = null;
+  });
+  return saving;
+}
 
 /** Saves once. Resolves to whether the text is on disk. */
 export async function save() {
@@ -201,8 +218,7 @@ export async function save() {
     if (state.path && !state.readOnly) setSaveState('saved');
     return true;
   }
-  saving = write().finally(() => (saving = null));
-  return saving;
+  return hold(write());
 }
 
 /** Saves until nothing is left to save, asking again about anything undecided. */
@@ -231,7 +247,7 @@ function keepVersion(saved) {
 export async function whileNotSaving(work) {
   while (saving) await saving;
   const done = work();
-  saving = done.then(() => {}, () => {}).then(() => (saving = null));
+  hold(done.catch(() => {}));
   return done.finally(() => isDirty() && scheduleSave());
 }
 
