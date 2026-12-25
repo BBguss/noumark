@@ -1,6 +1,7 @@
 //! Knows which Markdown file links to which: wiki link lookup, backlinks, and
 //! the edits needed when a file is renamed or moved.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -201,7 +202,7 @@ impl LinkIndex {
                 let links = entry
                     .links
                     .iter()
-                    .filter(|(l, _)| rename.new_dest(path, l).is_some())
+                    .filter(|(l, _)| rename.change(path, l).is_some())
                     .count();
                 (links > 0).then(|| FileCount {
                     path: path.to_string_lossy().into_owned(),
@@ -222,10 +223,20 @@ impl LinkIndex {
             let path = PathBuf::from(file.path);
             let doc = document::read(&path).ok().filter(|d| d.read_only.is_none());
             let Some(doc) = doc else {
-                plan.unreadable.push(rename.place(&path));
+                plan.failed.push(rename.place(&path));
                 continue;
             };
-            let after = rewrite(&doc.text, |link| rename.new_dest(&path, link));
+            let stuck = Cell::new(false);
+            let after = rewrite(&doc.text, |link| match rename.change(&path, link)? {
+                Change::To(dest) => Some(dest),
+                Change::Impossible => {
+                    stuck.set(true);
+                    None
+                }
+            });
+            if stuck.get() {
+                plan.failed.push(rename.place(&path));
+            }
             if after != doc.text {
                 plan.edits.push(FileEdit {
                     path: rename.place(&path),
@@ -236,6 +247,14 @@ impl LinkIndex {
         }
         plan
     }
+}
+
+/// What has to happen to a link so that it still leads to its file.
+#[derive(PartialEq)]
+enum Change {
+    To(String),
+    /// No wiki link can name the page now, so the link stays as it is.
+    Impossible,
 }
 
 /// What a rename or move of a file or folder means for each link.
@@ -251,7 +270,8 @@ impl<'a> Rename<'a> {
     fn new(index: &'a LinkIndex, old: &Path, new: &Path) -> Self {
         let (old, new) = (normalize(old), normalize(new));
         let place = |p: &PathBuf| moved(p, &old, &new).unwrap_or_else(|| p.clone());
-        let files: Vec<PathBuf> = index.files.keys().map(place).collect();
+        let files = index.files.keys().map(place).filter(|p| is_markdown(p));
+        let files: Vec<PathBuf> = files.collect();
         let pages = Pages::new(&index.root, &files);
         Self {
             index,
@@ -276,20 +296,20 @@ impl<'a> Rename<'a> {
         }
     }
 
-    /// The new destination for a link in `doc`, a path from before the rename.
-    /// `None` when the link still leads to its file, or was broken already.
-    fn new_dest(&self, doc: &Path, link: &Link) -> Option<String> {
+    /// The change for a link in `doc`, a path from before the rename. `None`
+    /// when the link still leads to its file, or was broken already.
+    fn change(&self, doc: &Path, link: &Link) -> Option<Change> {
         let target = self.index.resolve(doc, link)?;
         let (from, to) = (self.place(doc), self.place(&target));
-        let dest = if link.kind == Kind::Wiki {
-            self.wiki_dest(link, &from, &target, &to)?
+        let change = if link.kind == Kind::Wiki {
+            self.wiki_change(link, &from, &target, &to)?
         } else {
-            self.path_dest(link, &from, &target, &to)?
+            Change::To(self.path_dest(link, &from, &target, &to)?)
         };
-        (dest != link.dest).then_some(dest)
+        (change != Change::To(link.dest.clone())).then_some(change)
     }
 
-    fn wiki_dest(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<String> {
+    fn wiki_change(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<Change> {
         let (name, suffix) = split_wiki(&link.dest);
         if to == target || name.is_empty() {
             return None;
@@ -303,15 +323,17 @@ impl<'a> Rename<'a> {
         if !renamed && finds(name) {
             return None;
         }
-        let file_name = to.file_name()?.to_string_lossy().into_owned();
-        let page = if name.contains(['/', '\\']) || !finds(&file_name) {
-            walk::rel(&self.index.root, to)
-        } else {
-            file_name
-        };
+        let mut pages = [
+            to.file_name()?.to_string_lossy().into_owned(),
+            walk::rel(&self.index.root, to),
+        ];
+        if name.contains(['/', '\\']) {
+            pages.reverse();
+        }
         let has_ext = is_markdown(Path::new(name));
-        let page = if has_ext { page } else { strip_md(&page) };
-        Some(format!("{page}{suffix}"))
+        let pages = pages.map(|p| if has_ext { p } else { strip_md(&p) });
+        let page = pages.into_iter().find(|p| is_wiki_name(p) && finds(p));
+        Some(page.map_or(Change::Impossible, |p| Change::To(format!("{p}{suffix}"))))
     }
 
     fn path_dest(&self, link: &Link, from: &Path, target: &Path, to: &Path) -> Option<String> {
@@ -361,6 +383,13 @@ fn read_links(path: &Path, len: u64) -> Vec<(Link, String)> {
         .collect()
 }
 
+/// Whether a wiki link can name this page: "#", "|" and brackets have a meaning
+/// of their own there.
+fn is_wiki_name(page: &str) -> bool {
+    let links = markdown::scan(&format!("[[{page}]]"));
+    matches!(&links[..], [l] if l.kind == Kind::Wiki && split_wiki(&l.dest) == (page, ""))
+}
+
 pub fn split_wiki(dest: &str) -> (&str, &str) {
     dest.split_at(dest.find('#').unwrap_or(dest.len()))
 }
@@ -390,8 +419,8 @@ pub struct FileEdit {
 #[derive(Default)]
 pub struct RenamePlan {
     pub edits: Vec<FileEdit>,
-    /// Files with links that can't be read or written.
-    pub unreadable: Vec<PathBuf>,
+    /// Files that can't be changed, or with links that can't be.
+    pub failed: Vec<PathBuf>,
 }
 
 impl RenamePlan {
@@ -400,7 +429,7 @@ impl RenamePlan {
     /// `copies` is explained at [`document::save`].
     pub fn apply(&self, copies: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let mut updated = Vec::new();
-        let mut failed = self.unreadable.clone();
+        let mut failed = self.failed.clone();
         for e in &self.edits {
             let base = Some(e.before.stamp.as_str());
             let saved = document::save(&e.path, &e.after, e.before.encoding, base, copies);
@@ -408,7 +437,9 @@ impl RenamePlan {
                 updated.push(e.path.clone());
                 continue;
             }
-            failed.push(e.path.clone());
+            if !failed.contains(&e.path) {
+                failed.push(e.path.clone());
+            }
             // A copy with other links is of no use while the file is as it was.
             let intact = || document::read(&e.path).is_ok_and(|d| d.stamp == e.before.stamp);
             if let Some(copy) = saved.as_ref().err().and_then(error::copy_of) {
@@ -481,7 +512,7 @@ fn rebased(link: &Link, old_doc: &Path, new_doc: &Path) -> Option<String> {
 /// Rewrites relative links so a copy of `old_doc` saved as `new_doc` still
 /// points at the same files. `count` tells how many links changed.
 pub fn rebase(source: &str, old_doc: &Path, new_doc: &Path) -> (String, usize) {
-    let count = std::cell::Cell::new(0);
+    let count = Cell::new(0);
     let out = rewrite(source, |link| {
         let dest = rebased(link, old_doc, new_doc)?;
         count.set(count.get() + 1);
@@ -676,6 +707,73 @@ mod tests {
         d.file("x.md", "[[Page]] [[b/Page]]");
         let plan = index(&d).plan_rename(&d.path().join("a"), &d.path().join("c"));
         assert_eq!(plan.edits[0].after, "[[c/Page]] [[b/Page]]");
+    }
+
+    /// Renames and returns the files that were updated and those that failed.
+    fn renamed(d: &TestDir, old: &Path, new: &str) -> (Vec<String>, Vec<String>) {
+        let ix = index(d);
+        let new = old.with_file_name(new);
+        let counted: Vec<_> = ix.links_to_update(old, &new).into_iter().collect();
+        let plan = ix.plan_rename(old, &new);
+        fs::rename(old, &new).unwrap();
+        let (updated, failed) = plan.apply(&d.path().join("copies"));
+        let rels = |l: Vec<PathBuf>| l.iter().map(|p| walk::rel(d.path(), p)).collect();
+        let (updated, failed): (Vec<String>, Vec<String>) = (rels(updated), rels(failed));
+        for f in counted {
+            assert!(updated.contains(&f.rel) || failed.contains(&f.rel));
+        }
+        (updated, failed)
+    }
+
+    #[test]
+    fn a_wiki_link_that_cannot_name_the_new_page_stays_and_is_reported() {
+        for new in ["C# Notes.md", "Plan [draft].md", "^a.md", "a.txt"] {
+            let d = TestDir::new();
+            let old = d.file("Notes.md", "");
+            d.file("a.md", "[[Notes]] [n](Notes.md) [[Notes#Part|t]]");
+            d.file("b.md", "[[Notes|n]]");
+            d.file("C.md", "");
+            let (updated, failed) = renamed(&d, &old, new);
+            assert_eq!(
+                (updated, failed),
+                (vec!["a.md".into()], vec!["a.md".into(), "b.md".into()]),
+                "{new}"
+            );
+            assert!(d.read("a.md").starts_with("[[Notes]] [n]("), "{new}");
+            assert!(d.read("a.md").ends_with(") [[Notes#Part|t]]"), "{new}");
+            assert_eq!(d.read("b.md"), "[[Notes|n]]");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wiki_link_cannot_name_a_page_with_a_pipe() {
+        let d = TestDir::new();
+        let old = d.file("Notes.md", "");
+        d.file("b.md", "[[Notes]]");
+        assert_eq!(renamed(&d, &old, "a|b.md"), (vec![], vec!["b.md".into()]));
+        assert_eq!(d.read("b.md"), "[[Notes]]");
+    }
+
+    #[test]
+    fn the_short_name_of_a_page_avoids_a_folder_that_cannot_be_written() {
+        let d = TestDir::new();
+        d.file("docs/Page.md", "");
+        d.file("a.md", "[[docs/Page#x]] [[Page]]");
+        let (updated, failed) = renamed(&d, &d.path().join("docs"), "C# docs");
+        assert_eq!((updated.len(), failed.len()), (1, 0));
+        assert_eq!(d.read("a.md"), "[[Page#x]] [[Page]]");
+        // Another page has the same name, so the folder is needed.
+        d.file("Page.md", "");
+        d.file("a.md", "[[C# docs/Page]]");
+        d.file("b/Page.md", "");
+        d.file("b/a.md", "[[Page]]");
+        assert_eq!(renamed(&d, &d.path().join("b"), "[b]").1, [""; 0]);
+        assert_eq!(d.read("[b]/a.md"), "[[Page]]");
+        d.file("b.md", "[[c/Page]]");
+        d.file("c/Page.md", "");
+        assert_eq!(renamed(&d, &d.path().join("c"), "#c").1, ["b.md"]);
+        assert_eq!(d.read("b.md"), "[[c/Page]]");
     }
 
     #[test]
