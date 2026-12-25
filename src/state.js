@@ -3,6 +3,8 @@
 // Every tab has its own set of document fields; those of the tab on screen are
 // in `state`, the others wait in tabs.js.
 
+import { noSteps } from './core/textsteps.js';
+
 /** The document fields of an empty tab. */
 export const newDocument = () => ({
   path: null,
@@ -33,6 +35,7 @@ export const newDocument = () => ({
   pendingReload: false,
   undo: [],
   redo: [],
+  steps: noSteps(), // for the source editor, see changeSource()
 });
 
 export const state = {

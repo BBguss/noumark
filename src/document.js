@@ -8,11 +8,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { errorText, history } from './core/api.js';
 import { samePath } from './core/documents.js';
 import { touchRecent } from './core/recents.js';
+import { addStep, noSteps } from './core/textsteps.js';
 import { ask } from './dialog.js';
 import { win, $, app, focusDocument, scroller, sourceEl, toast, setText } from './dom.js';
 import { beginSession, commitBlockEdit } from './editing.js';
 import { saveAs } from './files.js';
-import { closeHistory } from './history.js';
+import { closeHistory, keepVersion } from './history.js';
 import { showMode } from './layout.js';
 import { joinEol, merge3, splitEol } from './lines.js';
 import { updateNav, scrollToId } from './navigation.js';
@@ -160,6 +161,7 @@ function update(doc, source) {
     state.undo = rebase(state.undo);
     state.redo = rebase(state.redo);
     if (state.mode === 'edit') state.sessionStart = merge3(before, state.sessionStart, text) ?? text;
+    state.steps = noSteps();
   }
   takeOver(doc, source);
   if (state.mode === 'edit') setText(sourceEl, state.source);
@@ -233,12 +235,12 @@ export async function flushSave() {
 /** What Ctrl+S does: also finishes the block being edited, and asks for a file if there is none. */
 export function saveNow() {
   if (state.blockEdit) commitBlockEdit();
-  if (state.path) return flushSave().then(keepVersion);
+  if (state.path) return flushSave().then(keepSaved);
   return isOpen() && saveAs();
 }
 
 /** After Ctrl+S: a version of its own, not one that is joined with the next automatic saves. */
-function keepVersion(saved) {
+function keepSaved(saved) {
   if (saved && state.path && !state.readOnly) history.save(state.path, state.source, null, true).catch(console.error);
   return saved;
 }
@@ -381,8 +383,11 @@ async function resolveConflict(disk) {
   }
 
   const { askConflict } = await import('./conflict.js');
+  // Both texts, so that the question can say what will still be there later.
+  const stored = state.source;
+  const kept = await keepVersion(state.path, stored, theirs);
   const name = basename(state.path);
-  const choice = await askConflict({ name, copy: name.replace(/(\.[^.]*)?$/, (ext) => ` (${t('conflict.copyLabel')})${ext}`), mine: state.source, disk: theirs });
+  const choice = await askConflict({ name, copy: name.replace(/(\.[^.]*)?$/, (ext) => ` (${t('conflict.copyLabel')})${ext}`), mine: state.source, disk: theirs, kept });
   if (choice === 'mine') {
     takeOver({ ...disk, readOnly: null }, state.source);
     return write();
@@ -399,9 +404,11 @@ async function resolveConflict(disk) {
   }
   if (choice === null) return pause();
   const mine = state.source;
-  if (choice === 'disk') history.save(state.path, mine, state.lastWritten, true).catch(console.error);
+  if (choice === 'disk' && mine !== stored) keepVersion(state.path, mine);
   update(disk);
-  state.undo.push(mine); // Ctrl+Z brings it back
+  // Ctrl+Z brings it back.
+  state.undo.push(mine);
+  if (state.mode === 'edit') state.steps = addStep(noSteps(), mine, state.source);
   setSaveState(disk.readOnly ? 'readonly' : '');
   return true;
 }

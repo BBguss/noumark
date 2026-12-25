@@ -2,11 +2,10 @@
 // text become Markdown, and pictures are stored next to the document.
 
 import { errorText } from './core/api.js';
-import { applyToTextarea } from './core/findreplace.js';
 import { clipboardImages, imagePaths, insertImages } from './core/images.js';
 import { inFence, readClipboard, smartPaste } from './core/smart-paste.js';
 import { sourceEl, toast } from './dom.js';
-import { pickImage } from './editing.js';
+import { changeSource, pickImage } from './editing.js';
 import { floatAt } from './float.js';
 import { icon } from './icons.js';
 import { state } from './state.js';
@@ -16,7 +15,7 @@ import { activeTab } from './tabs.js';
 function put(from, to, text) {
   const { value } = sourceEl;
   const end = from + text.length;
-  applyToTextarea(sourceEl, value.slice(0, from) + text + value.slice(to), [end, end]);
+  changeSource(value.slice(0, from) + text + value.slice(to), [end, end]);
   return end;
 }
 

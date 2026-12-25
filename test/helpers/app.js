@@ -181,6 +181,7 @@ export async function bootApp({ files = {}, open, prefs = {}, commands = {}, dra
     backlinks: () => [],
     check_folder: () => ({ files: 0, checked: 0, external: 0, problems: 0, stopped: null }),
     cancel_job: () => true,
+    history_save: ({ before }) => ({ text: 'kept', before: before ? 'kept' : null }),
     draft_save: ({ draft }) => void drafts.set(draft.id, { ...draft, savedAt: 1 }),
     draft_list: () => [...drafts.values()].map(({ content, ...d }) => ({ ...d, size: content.length, preview: content.slice(0, 80) })),
     draft_load: ({ id }) => {

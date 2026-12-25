@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { openFile, saveNow, scheduleSave, reloadFromDisk } from './document.js';
 import { win, $, app, docEl, focusDocument, scroller, sourceEl, toast } from './dom.js';
-import { startBlockEdit, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
+import { startBlockEdit, stepSource, toggleTask, undo, redo, fmtbar, insertAtCursor, wrapSelection } from './editing.js';
 import { initFileMenus } from './fileops.js';
 import { openFiles, pickFile, saveAs } from './files.js';
 import { openFind, closeFind, replaceEvery, replaceOne, runFind, stepFind, toggleCase, toggleReplace } from './find.js';
@@ -106,6 +106,8 @@ sourceEl.addEventListener('keydown', (e) => {
     e.preventDefault();
     e.stopPropagation();
     wrapSelection(sourceEl, e.key === 'b' ? '**' : '*');
+  } else if (e.ctrlKey && !e.altKey && /^[zy]$/i.test(e.key)) {
+    if (stepSource(e.key.toLowerCase() === 'z' && !e.shiftKey ? -1 : 1)) e.preventDefault();
   }
 });
 

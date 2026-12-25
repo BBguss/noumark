@@ -121,19 +121,23 @@ export function minimalEdit(a, b) {
 /**
  * Changes the text of a textarea so that one Ctrl+Z takes it back. Setting
  * `value` would clear the undo history, so the change goes in as typed text.
+ * Returns false if that was not possible: then the undo history is gone.
  */
 export function applyToTextarea(ta, next, selection) {
   const { start, end, text } = minimalEdit(ta.value, next);
+  let undoable = true;
   if (start !== end || text) {
     ta.focus();
     ta.setSelectionRange(start, end);
     // Typing works line by line, so a long text would block the window.
     const long = text.length > 200_000 || text.split('\n', 2001).length > 2000;
     const typed = long ? false : text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete');
-    if (!typed || ta.value !== next) {
+    undoable = !!typed && ta.value === next;
+    if (!undoable) {
       ta.value = next;
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }
   if (selection) ta.setSelectionRange(...selection);
+  return undoable;
 }

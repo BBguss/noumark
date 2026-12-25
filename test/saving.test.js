@@ -62,8 +62,8 @@ describe('another program changes the file during an edit', () => {
     expect(app.$('#doc').textContent).toContain('theirs');
   });
 
-  const conflict = async () => {
-    const app = await boot();
+  const conflict = async (o) => {
+    const app = await boot(TEXT, o);
     edit(app, TEXT.replace('one', 'mine'));
     app.disk.set(DOC, TEXT.replace('one', 'theirs'));
     save(app);
@@ -89,6 +89,15 @@ describe('another program changes the file during an edit', () => {
     await until(() => app.onDisk(DOC).startsWith('mine'));
   });
 
+  test('the same undo in the source editor', async () => {
+    const app = await conflict();
+    answer(app, 'disk');
+    await until(() => app.state.source.startsWith('theirs'));
+    app.key('z', { ctrlKey: true }, app.$('#source'));
+    expect(app.$('#source').value).toBe(TEXT.replace('one', 'mine'));
+    await until(() => app.onDisk(DOC).startsWith('mine'));
+  });
+
   test('same lines: save mine as a copy', async () => {
     const app = await conflict();
     answer(app, 'copy');
@@ -100,10 +109,25 @@ describe('another program changes the file during an edit', () => {
   test('the text that is not used stays in the version history', async () => {
     for (const [id, lost] of [['mine', 'theirs'], ['disk', 'mine']]) {
       const app = await conflict();
-      const before = app.called('history_save').length;
+      const stored = () => app.called('history_save').flatMap((v) => [v.content, v.before]);
+      expect(stored(), 'before the question').toContain(TEXT.replace('one', lost));
+      app.type(app.$('#source'), TEXT.replace('one', 'mine too'));
       answer(app, id);
-      const stored = () => app.called('history_save').slice(before).flatMap((v) => [v.content, v.before]);
-      await until(() => stored().includes(TEXT.replace('one', lost)), `a version with "${lost}"`);
+      if (id === 'disk') await until(() => stored().includes(TEXT.replace('one', 'mine too')), 'what was typed meanwhile');
+    }
+  });
+
+  test('and the question only promises that when it is so', async () => {
+    const texts = (app) => ['mine', 'disk'].map((id) => app.$(`.conflict [data-choice="${id}"] small`).textContent.includes('stays in the version history'));
+    for (const [answers, kept] of [
+      [{ text: 'kept', before: 'kept' }, [true, true]],
+      [{ text: 'kept', before: 'tooLarge' }, [false, true]],
+      [{ text: 'tooLarge', before: 'kept' }, [true, false]],
+      [{ text: 'off', before: 'off' }, [false, false]],
+      [null, [false, false]],
+    ]) {
+      const app = await conflict({ commands: { history_save: () => answers ?? Promise.reject('disk full') } });
+      expect(texts(app), JSON.stringify(answers)).toEqual(kept);
     }
   });
 
