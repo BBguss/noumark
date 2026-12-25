@@ -94,6 +94,12 @@ mod tests {
         p.to_string_lossy().into_owned()
     }
 
+    /// A path on a made-up drive. These tests never touch the disk.
+    fn on_drive(letter: char) -> String {
+        let root = if cfg!(windows) { "" } else { "/" };
+        format!("{root}{letter}:/a.md")
+    }
+
     #[test]
     fn answers_in_the_order_of_the_question() {
         let d = TestDir::new();
@@ -114,7 +120,7 @@ mod tests {
     #[test]
     fn other_computers_are_only_asked_when_the_user_opened_something_there() {
         let asked: fn(&Path) -> bool = |_| true;
-        let paths = ["//nas/notes/a.md".to_string(), "/n/a.md".to_string()];
+        let paths = ["//nas/notes/a.md".to_string(), on_drive('n')];
         let probe = Probe::default();
         let share = r"\\nas\notes".to_string();
         assert_eq!(
@@ -132,14 +138,13 @@ mod tests {
         use std::sync::atomic::{AtomicU32, Ordering};
         static ASKED: AtomicU32 = AtomicU32::new(0);
         let exists: fn(&Path) -> bool = |p| {
-            if p.starts_with("/z:") {
+            if p.to_string_lossy().contains("z:") {
                 ASKED.fetch_add(1, Ordering::SeqCst);
                 thread::sleep(Duration::from_millis(400));
             }
             true
         };
-        // On Windows these would be two drive letters.
-        let paths = ["/z:/a.md".to_string(), "/n:/b.md".to_string()];
+        let paths = [on_drive('z'), on_drive('n')];
         let probe = Probe::default();
         let quick = Duration::from_millis(100);
         assert_eq!(
