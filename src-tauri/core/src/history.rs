@@ -156,6 +156,14 @@ impl History {
         *self.keep.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The most versions of one document.
+    fn most(&self) -> usize {
+        match self.keep().versions {
+            0 => usize::MAX,
+            n => n,
+        }
+    }
+
     fn is_old(&self, v: &Version, now: u64) -> bool {
         now.saturating_sub(v.time) > self.keep().days.max(1).saturating_mul(DAY)
     }
@@ -303,15 +311,12 @@ impl History {
 
     /// Drops versions over the limits. The newest one always stays.
     fn trim_doc(&self, dir: &Path, now: u64) {
-        let keep = match self.keep().versions {
-            0 => usize::MAX,
-            n => n,
-        };
+        let most = self.most();
         let mut bytes = 0;
         for (i, v) in Self::versions(dir).iter().enumerate() {
             bytes += v.size;
             let old = self.is_old(v, now);
-            if i > 0 && (old || i >= keep || bytes > self.policy.max_doc_bytes) {
+            if i > 0 && (old || i >= most || bytes > self.policy.max_doc_bytes) {
                 let _ = fs::remove_file(dir.join(&v.id));
             }
         }
@@ -366,9 +371,16 @@ impl History {
             return Ok(());
         }
         let (from, to) = (self.doc_dir(old), self.doc_dir(new));
-        // The versions of an earlier file at the new path join these: they may
-        // be all that is left of it.
+        // The versions of an earlier file at the new path join these, because
+        // they may be all that is left of it. When that is more than the limits
+        // allow, its older ones go, not those of the document in hand.
+        let own = Self::versions(&from);
+        let mut bytes: u64 = own.iter().map(|v| v.size).sum();
         for (i, v) in Self::versions(&to).into_iter().enumerate() {
+            bytes += v.size;
+            if i > 0 && (own.len() + i >= self.most() || bytes > self.policy.max_doc_bytes) {
+                break;
+            }
             // The next automatic save must not replace its last version.
             let kind = match v.kind {
                 Kind::Auto if i == 0 => Kind::Manual,
@@ -686,6 +698,47 @@ mod tests {
         h.save(b, "a 3", None, Kind::Auto, T + 6).unwrap();
         assert_eq!(all(b), ["a 1", "a 2", "a 3", "earlier 1", "earlier 2"]);
         assert_eq!(fs::read_dir(d.path().join("history")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_renamed_document_keeps_its_own_history_before_that_of_an_earlier_file() {
+        let (a, b) = (Path::new("/n/a.md"), Path::new("/n/b.md"));
+        let renamed = |policy: Policy, own: u64| {
+            let d = TestDir::new();
+            let h = History::new(d.path(), policy);
+            let save = |p: &Path, text: &str, now| {
+                h.save(p, text, None, Kind::Manual, now).unwrap();
+            };
+            for i in 0..50 {
+                if i < own {
+                    save(a, &format!("own {i:02}"), T + i);
+                }
+                save(b, &format!("old {i:02}"), T + 100 + i);
+            }
+            h.renamed(a, b).unwrap();
+            let count = || {
+                let all = texts(&h, b);
+                let of = |s: &str| all.iter().filter(|t| t.1.starts_with(s)).count();
+                assert_eq!(all[0].1, "old 49");
+                (of("own"), of("old"))
+            };
+            let before = count();
+            save(b, "new", T + 200);
+            (before, texts(&h, b))
+        };
+        // The last version of the earlier file stays in any case.
+        let (count, all) = renamed(Policy::default(), 50);
+        assert_eq!(count, (50, 1));
+        let own = all.iter().filter(|t| t.1.starts_with("own")).count();
+        assert_eq!((all.len(), own), (50, 48));
+
+        let (count, _) = renamed(Policy::default(), 30);
+        assert_eq!(count, (30, 20));
+        let policy = Policy {
+            max_doc_bytes: 6 * 40,
+            ..Default::default()
+        };
+        assert_eq!(renamed(policy, 30).0, (30, 10));
     }
 
     #[test]
