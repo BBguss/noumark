@@ -30,6 +30,7 @@ export const DEFAULTS = {
   lineHeight: 1.75,
   width: 880,
   wideBlocks: true,
+  spellcheck: false,
   sidebar: true,
   outline: true,
   sideW: 264,

@@ -5,6 +5,7 @@ import { scheduleSave, reloadFromDisk } from './document.js';
 import { docEl, toast } from './dom.js';
 import { createFormatBar } from './format.js';
 import { dirname } from './paths.js';
+import { prefs } from './prefs.js';
 import { renderDoc } from './render.js';
 import { state, sourceLines } from './state.js';
 import { t } from './strings.js';
@@ -28,7 +29,7 @@ export function startBlockEdit(el) {
   const wrap = document.createElement('div');
   wrap.className = 'block-editor';
   const ta = document.createElement('textarea');
-  ta.spellcheck = false;
+  ta.spellcheck = prefs.spellcheck;
   ta.value = original;
   const hint = document.createElement('div');
   hint.className = 'block-hint';
