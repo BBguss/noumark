@@ -1,6 +1,6 @@
 # Themes & layout
 
-Everything here is set in **Settings** (<kbd>Ctrl</kbd>+<kbd>,</kbd>). Changes apply immediately and are remembered.
+Everything here is set in **Settings** (<kbd>Ctrl</kbd>+<kbd>,</kbd>), on the page **Look**. Changes apply immediately and are remembered.
 Most options are also available as palette commands: press <kbd>Ctrl</kbd>+<kbd>K</kbd> and type `>theme`, `>accent`, `>width` or `>font`.
 
 ![Settings panel](assets/screenshot-settings.png)
@@ -77,7 +77,7 @@ With **Let wide tables, code & diagrams use the free space** turned on (the defa
 
 ## Reset
 
-**Reset to defaults** at the bottom of the settings panel restores every appearance and layout option. Your zoom level, language, update setting and recent files are kept.
+**Reset to defaults** at the bottom of the settings panel restores every option of the page it is on. Your zoom level, language, update setting and recent files are kept.
 
 ---
 

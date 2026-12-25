@@ -37,6 +37,28 @@ test('preferences and recent files saved by 0.1.0 still load', async () => {
   expect(document.documentElement.lang).toBe('en');
 });
 
+test('every preference of 0.1.0 keeps its value, and the new ones start with their defaults', async () => {
+  const old = {
+    lang: 'id', theme: 'light', light: 'sepia', dark: 'ember', accent: 'custom', accentCustom: '#aa3355', font: 'serif', fontSize: 18.5,
+    lineHeight: 1.6, width: 0, wideBlocks: false, sidebar: false, outline: false, sideW: 300, tocW: 200, zoom: 90,
+  };
+  const app = await bootApp({ files: { [DOC]: 'text\n' }, open: DOC, prefs: { ...old, recent: [DOC, 'D:\\gone\\b.md'] } });
+  const { prefs } = await import('../src/prefs.js');
+  expect(prefs).toMatchObject(old);
+  expect(prefs).toMatchObject({ spellcheck: true, historyVersions: 50, historyDays: 30, imageFolder: 'assets', updates: false });
+  expect(app.state.path).toBe(DOC);
+  expect(document.documentElement.style.getPropertyValue('--fs')).toBe('18.5px');
+  for (const [key, value] of Object.entries(old)) expect(JSON.parse(localStorage.getItem(`noumark.${key}`))).toBe(value);
+});
+
+test('damaged values in the storage do not stop the start', async () => {
+  const app = await bootApp({ files: { [DOC]: 'text\n' }, open: DOC, prefs: { recent: 'x', session: [1], pinned: null, update: 'no', export: 3 } });
+  expect(app.$('#doc p').textContent).toBe('text');
+  localStorage.setItem('noumark.session', '{broken');
+  const again = await bootApp({ files: { [DOC]: 'text\n' }, open: DOC, keepStorage: true });
+  expect(again.$('#doc p').textContent).toBe('text');
+});
+
 test('the command palette lists commands in the chosen language', async () => {
   const app = await bootApp({ prefs: { lang: 'id' } });
   app.key('k', { ctrlKey: true, shiftKey: true });

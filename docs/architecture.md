@@ -80,15 +80,24 @@ Mermaid is imported lazily, only when a document contains a diagram.
 |---|---|
 | `state.js`, `prefs.js` | The open document's state; preferences and recent files |
 | `document.js`, `files.js` | Opening, saving, reloading; the open dialog and recent files |
-| `lines.js`, `dialog.js` | Comparing and merging text, line endings; asking the user a question |
+| `tabs.js`, `tabbar.js` | Open documents, session and drafts; the row of tabs and the File menu |
+| `lines.js`, `dialog.js`, `conflict.js`* | Comparing and merging text, line endings; asking the user a question; which version to keep |
 | `render.js`, `outline.js` | Putting the document on screen; outline, progress, focus mode |
 | `editing.js`, `format.js`, `srcmap.js` | Block editor, tasks, undo; the formatting toolbar; mapping rendered text back to source |
-| `layout.js`, `settings.js` | Modes, theme, zoom and widths; the settings panel |
-| `tree.js`, `palette.js`, `find.js`, `navigation.js`, `welcome.js` | Sidebar, command palette, find, history and links, start screen |
+| `layout.js`, `settings.js`, `settings-view.js`* | Modes, theme, zoom and widths; the settings panel |
+| `sidebar.js`, `tree.js`, `recent.js`, `rows.js`, `side-search.js`*, `side-links.js`*, `hits.js`* | The sidebar: files, recent files, search in the folder, links |
+| `fileops.js`, `menu.js` | Creating, renaming and recycling files; menus |
+| `palette.js`, `find.js`, `source-marks.js`, `navigation.js`, `welcome.js` | Command palette, find and replace, history and links, start screen |
+| `source.js`*, `insert.js`*, `paste.js`*, `float.js`*, `caret.js`, `place.js` | Help in the source editor: the `/` and `[[` menus, smart paste, pictures |
+| `handles.js`, `table-tools.js`*, `viewer.js`*, `wikimarks.js` | The buttons beside tables and pictures and what they open; marks on links to missing pages |
+| `history.js`, `history-view.js`* | Version history |
+| `output.js`, `export.js`*, `modal.js`* | Printing and the export dialog |
 | `updates.js` | The opt-in check for a newer release |
 | `dom.js`, `paths.js` | Shared element handles and small helpers |
 | `strings.js` | All interface text, in English and Indonesian; `t('key')` in code, `data-i18n*` attributes in markup |
 | `core/` | Logic without a screen, see below |
+
+Modules with a * are loaded when they are first used, together with their own style sheet (`panel.css` is what the settings and the dialogs share). What opens with a key press and has to take the next key at once, such as the palette and find, is part of the start bundle.
 
 `src/core/` holds logic that never looks for elements of the app by itself: it gets text or an element and returns data, so it can be tested alone.
 
@@ -99,12 +108,11 @@ Mermaid is imported lazily, only when a document contains a diagram.
 | `findreplace.js`, `tables.js`, `smart-paste.js`, `insert-menu.js`, `toc.js`, `images.js` | Editing Markdown source: each takes the text and a position, and returns the new text |
 | `callouts.js`, `wikilinks.js` | Plugins for markdown-it |
 | `diff.js`, `viewer.js`, `diagrams.js` | Rows of a comparison; zooming a picture; diagrams as SVG and PNG |
-| `export-html.js`, `print.js`, `print.css` | The document as one HTML file, on paper and as PDF |
-
+| `contents.js`, `export-html.js`, `print.js`, `print.css` | A list of contents; the document as one HTML file, on paper and as PDF |
 
 - **State** is a single object: the current path, source text, line-ending style, history stacks, mode and so on. Preferences are a separate object persisted to `localStorage` under the `noumark.` prefix.
 - **Block editing** replaces one rendered block with a textarea that holds `lines[start:end]`. When you commit, it splices the edited lines back into the source, saves and re-renders.
-- **Saving** is debounced (600 ms in the source editor, immediate for block edits and checkboxes). Every line keeps its own line ending. `document.js` runs one save at a time. On a `conflict` it merges both sets of changes line by line (`merge3` in `lines.js`); if they touch the same or neighbouring lines, it asks. When a save fails, the text stays in memory, the title bar says so, and saving is tried again.
+- **Saving** is debounced (600 ms in the source editor, immediate for block edits and checkboxes). Every line keeps its own line ending. `document.js` runs one save at a time. On a `conflict` it merges both sets of changes line by line (`merge3` in `lines.js`); if they touch the same or neighbouring lines, it asks. When a save fails, the text stays in memory, the status bar says so, and saving is tried again.
 - **Live reload** compares the file on disk with the version last read or written. With unsaved edits, the next save merges the two. Undo steps are carried over to the new version. Blocks whose text changed get a `flash` class.
 - **Layout.** CSS grid with `--side-w`, `--content-w` and `--toc-w` custom properties. `fitWide()` measures tables, code blocks and diagrams that overflow the text column and widens them, centred on the column, up to the visible width. It runs again on resize through a `ResizeObserver`.
 
@@ -121,4 +129,5 @@ See [SECURITY.md](../SECURITY.md#security-model). In short, rendered HTML is san
 - No bundled browser engine: WebView2 is shared with the OS.
 - The Rust release profile uses LTO, `opt-level = "s"`, `panic = "abort"` and symbol stripping.
 - The first document renders before the sidebar is populated. The folder scan runs in the background (`loadTree`), and it skips `node_modules`, `target`, `dist` and similar folders. It goes through nearby folders first and stops at 3,000 files, 150,000 folder entries, a depth of 6 or 5 seconds; a newer scan cancels an older one. The list is refreshed with `F5` and when the window gets the focus back.
-- Mermaid (the largest dependency) is code-split and loaded only when needed.
+- Mermaid (the largest dependency) is code-split and loaded only when needed, and so are the screens marked with * above.
+- A file that is opened by a double-click is read and shown before the tabs of the last time, drafts and the sidebar are looked at.

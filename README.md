@@ -41,18 +41,24 @@ Opening a full IDE for that is slow and heavy. Noumark is built for exactly this
 | | |
 |---|---|
 | **Formatting toolbar** | Select text while reading to apply bold, italic, strikethrough, code, links, images, headings, quotes, lists and table rows/columns. The Markdown is rewritten for you. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes. |
+| **Tabs and drafts** | Several files in one window. Tabs and unsaved text are back the next time. |
 | **Block editing** | Open any block's Markdown inline from the toolbar. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels. |
-| **Split editor** | <kbd>Ctrl</kbd>+<kbd>E</kbd> opens a source editor next to a live preview, with autosave. |
+| **Split editor** | <kbd>Ctrl</kbd>+<kbd>E</kbd> opens a source editor next to a live preview, with autosave. <kbd>/</kbd> inserts headings, tables and more, `[[` links a page, and pasted pictures are saved next to the document. |
+| **Tables** | Add, move, delete, align and sort rows and columns while reading. |
 | **Interactive tasks** | Click a `- [ ]` checkbox and the change is written back to the file. |
 | **Live reload** | External changes are picked up immediately, including atomic "save via rename" writes. |
 | **Browser-style navigation** | Relative links to other `.md` files open in place. Use Back/Forward with <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> or the mouse side buttons. |
+| **Files, search and links** | Recent and pinned files, search in the whole folder, which files link here, and links that lead nowhere. Renaming a file can update the links to it. |
 | **Command palette** | <kbd>Ctrl</kbd>+<kbd>K</kbd> fuzzy-finds files in the folder or repo, headings (`#`) and commands (`>`). |
 | **Themes** | 4 light and 5 dark presets, 7 accent colours plus any custom colour, and Auto/Light/Dark mode. |
 | **Adjustable layout** | Narrow → Full content width (or any width from 560 px), resizable sidebar and outline, and wide tables and code that expand into free space. |
 | **Typography** | Sans, Serif or Mono reading font, adjustable text size and line height, and zoom. |
-| **Rich Markdown** | GFM tables, task lists, footnotes, front matter, syntax highlighting, Mermaid diagrams and KaTeX math. |
+| **Rich Markdown** | GFM tables, task lists, footnotes, callouts, wiki links, front matter, syntax highlighting, Mermaid diagrams and KaTeX math. |
+| **Picture viewer** | Zoom into pictures and diagrams, and save them as PNG or SVG. |
+| **Version history** | A version for every save, on your computer. Compare and restore. |
+| **Print and export** | On paper, as PDF or as one HTML file. |
 | **Focus mode** | <kbd>Ctrl</kbd>+<kbd>.</kbd> dims everything except the block you're reading. |
-| **Find** | <kbd>Ctrl</kbd>+<kbd>F</kbd> highlights every match without changing the document. |
+| **Find and replace** | <kbd>Ctrl</kbd>+<kbd>F</kbd> highlights every match without changing the document; <kbd>Ctrl</kbd>+<kbd>H</kbd> replaces. |
 | **Safe with your files** | Encoding and line endings are kept, changes by other programs are merged, and links never run programs or scripts. |
 | **English and Indonesian** | The language is a setting. |
 | **Keyboard access** | The file list, palette, settings and find can be used without a mouse and are labelled for screen readers. |
@@ -79,13 +85,14 @@ A portable `Noumark-portable.exe` is also published with each release. It needs 
 | Action | Shortcut |
 |---|---|
 | Command palette (files · `#` headings · `>` commands) | <kbd>Ctrl</kbd>+<kbd>K</kbd> |
-| Open file | <kbd>Ctrl</kbd>+<kbd>O</kbd> |
+| Open file · new file | <kbd>Ctrl</kbd>+<kbd>O</kbd> · <kbd>Ctrl</kbd>+<kbd>N</kbd> |
+| Next tab · close tab | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>W</kbd> |
 | Toggle source editor | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
 | Settings (themes, fonts, width) | <kbd>Ctrl</kbd>+<kbd>,</kbd> |
 | Narrower / wider content | <kbd>Ctrl</kbd>+<kbd>[</kbd> / <kbd>Ctrl</kbd>+<kbd>]</kbd> |
 | Cycle Auto / Light / Dark | <kbd>Ctrl</kbd>+<kbd>T</kbd> |
 | Files sidebar / Outline | <kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>Ctrl</kbd>+<kbd>\\</kbd> |
-| Find | <kbd>Ctrl</kbd>+<kbd>F</kbd> |
+| Find · in the whole folder | <kbd>Ctrl</kbd>+<kbd>F</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
 | Focus mode | <kbd>Ctrl</kbd>+<kbd>.</kbd> |
 | Back / Forward | <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> |
 
@@ -107,7 +114,7 @@ You can also cross-compile the Windows installer from Linux. [docs/building.md](
 
 ## Documentation
 
-- [User guide](docs/user-guide.md): reading, editing, navigation and files
+- [User guide](docs/user-guide.md): reading, editing, navigation, version history and export
 - [Keyboard shortcuts](docs/keyboard-shortcuts.md)
 - [Themes & layout](docs/themes-and-layout.md): presets, accents, fonts, widths, and how to add a theme
 - [Building](docs/building.md): native Windows build, Linux cross-compile, releases
@@ -127,9 +134,9 @@ noumark/
 │  ├─ layout.js          modes, theme, zoom, widths; theme.js: presets
 │  ├─ core/              logic without a screen: search, tables, export, drafts
 │  ├─ strings.js         interface text in English and Indonesian
-│  ├─ …                  tree, outline, palette, find, settings, navigation, welcome
+│  ├─ …                  tabs, sidebar, palette, find, settings, history, export
 │  ├─ icons.js           inline SVG icon set
-│  └─ style.css          design tokens and all styles
+│  └─ style.css          design tokens and styles; screens loaded later have their own
 ├─ src-tauri/
 │  ├─ src/main.rs        window lifecycle, commands, watcher, single instance
 │  ├─ core/              the tested logic behind them: files, links, folder scan
