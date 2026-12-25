@@ -174,6 +174,20 @@ test('and is opened when Save as could not write it', async () => {
   expect(app.state.source).toBe('old\n');
 });
 
+test('Save as keeps the line endings for a question about that file', async () => {
+  const app = await boot({ files: { [A]: 'one\r\n' } });
+  const written = app.later('save_document', NEW);
+  app.key('S', { ctrlKey: true, shiftKey: true });
+  await app.asked(written);
+  app.disk.set(NEW, 'theirs\n');
+  app.key('e', { ctrlKey: true });
+  app.type(app.$('#source'), 'mine\n');
+  written.give();
+  (await until(() => app.$('.conflict [data-choice="copy"]'), 'a question')).click();
+  await until(() => app.called('save_copy').length);
+  expect(app.called('save_copy')[0].text).toBe('mine\r\n');
+});
+
 // ───────── a drive that does not answer ─────────
 
 /** Opening a file from Explorer. */

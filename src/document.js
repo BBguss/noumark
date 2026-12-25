@@ -412,7 +412,10 @@ export async function adopt(doc, path, written, saved) {
   takeOver(doc, file, source);
   // Another program has been here already, and its text does not fit in with this
   // one. Known is then what was written, so that the next save asks about it.
-  if (merged === null && file.stamp !== saved.stamp) Object.assign(doc, { lastWritten: splitEol(saved.text).text, stamp: saved.stamp });
+  if (merged === null && file.stamp !== saved.stamp) {
+    const { text: lastWritten, eols } = splitEol(saved.text);
+    Object.assign(doc, { lastWritten, eols, stamp: saved.stamp });
+  }
   if (doc === current()) {
     if (doc.mode === 'edit') {
       setText(sourceEl, source);
