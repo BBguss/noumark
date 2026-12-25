@@ -17,7 +17,7 @@ export function suggestName(source, fallback = t('doc.untitled')) {
   const lines = body.split('\n').map((l) => l.trim());
   const line = lines.find((l) => /^#{1,6}\s+\S/.test(l)) ?? lines.find((l) => /[\p{L}\p{N}]/u.test(l)) ?? '';
   const name = line
-    .replace(/^#{1,6}\s+|\s+#+$|^(?:[-*+>]|\d+[.)])\s+/g, '')
+    .replace(/^#{1,6}\s+|\s+#+$|^(?:[-*+>]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/g, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]*>|[*_`~]/g, '')
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
@@ -43,6 +43,22 @@ export async function askTarget({ dir, name, ext = 'md', filter = t('open.markdo
   return path ? withExtension(path, ext) : null;
 }
 
+/** Writes a file the user chose in the dialog, which asked about replacing it. */
+async function put(target, text, encoding) {
+  const existing = await invoke('read_document', { path: target }).catch(() => null);
+  const save = (enc) => invoke('save_document', { path: target, text, encoding: enc, base: existing?.stamp ?? null });
+  let result = await save(encoding);
+  if (result.status === 'unencodable') result = await save('utf-8');
+  if (result.status !== 'saved') throw new Error('changed');
+}
+
+/** Saves other text, such as an HTML page or a diagram as SVG. Null: cancelled. */
+export async function saveText(text, target) {
+  const path = await askTarget(target);
+  if (path) await put(path, text, 'utf-8');
+  return path;
+}
+
 /**
  * Writes the document to another place. Links and images that are relative to
  * the old folder are rewritten so they still lead to the same files.
@@ -56,12 +72,7 @@ export async function writeTo(target, { source, path = null, lastWritten, eols =
   let text = raw;
   let links = 0;
   if (path && !samePath(dirname(path), dirname(target))) ({ source: text, links } = await files.rebaseLinks(raw, path, target));
-  // The save dialog has asked about replacing an existing file.
-  const existing = await invoke('read_document', { path: target }).catch(() => null);
-  const save = (enc) => invoke('save_document', { path: target, text, encoding: enc, base: existing?.stamp ?? null });
-  let result = await save(encoding);
-  if (result.status === 'unencodable') result = await save('utf-8');
-  if (result.status !== 'saved') throw new Error('changed');
+  await put(target, text, encoding);
   return { path: target, links };
 }
 

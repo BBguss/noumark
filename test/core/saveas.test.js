@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { saveAs, suggestName, withExtension } from '../../src/core/saveas.js';
+import { saveAs, saveText, suggestName, withExtension } from '../../src/core/saveas.js';
 
 let calls;
 let answers;
@@ -17,7 +17,7 @@ beforeEach(() => {
 
 test('the name comes from the first heading, then the first text', () => {
   expect(suggestName('---\ntitle: x\n---\n\nIntro\n\n## Plan: *Q1/Q2* [draft](a.md) ##\n')).toBe('Plan Q1 Q2 draft');
-  expect(suggestName('\n---\n\n- [ ] Buy milk.\n')).toBe('[ ] Buy milk');
+  expect(suggestName('\n---\n\n- [ ] Buy milk.\n')).toBe('Buy milk');
   expect(suggestName('Čeština 日本語?')).toBe('Čeština 日本語');
   expect(suggestName('# CON')).toBe('Untitled');
   expect(suggestName('')).toBe('Untitled');
@@ -62,6 +62,13 @@ test('text the old encoding cannot hold is saved as UTF-8', async () => {
   answers.save_document = ({ encoding }) => ({ status: encoding === 'utf-8' ? 'saved' : 'unencodable' });
   await saveAs({ source: '→', path: 'C:\\n\\a.md', encoding: 'windows-1252' });
   expect(calls.save_document.map((c) => c.encoding)).toEqual(['windows-1252', 'utf-8']);
+});
+
+test('an export goes where the user says, as UTF-8', async () => {
+  answers['plugin:dialog|save'] = 'C:\\n\\Plan';
+  expect(await saveText('<p>é</p>', { dir: 'C:\\n', name: 'Plan', ext: 'html', filter: 'HTML' })).toBe('C:\\n\\Plan.html');
+  expect(calls['plugin:dialog|save'][0].options).toMatchObject({ defaultPath: 'C:\\n\\Plan.html', filters: [{ name: 'HTML', extensions: ['html'] }] });
+  expect(calls.save_document[0]).toMatchObject({ path: 'C:\\n\\Plan.html', text: '<p>é</p>', encoding: 'utf-8' });
 });
 
 test('cancelling writes nothing', async () => {
