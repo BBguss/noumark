@@ -7,8 +7,10 @@ const files = { [A]: '# A\n\n[gone](plans/gone.md) and [[New page]]\n', [B]: 'x\
 const problem = (o) => ({ kind: 'link', reason: 'missingFile', text: 'x', line: 2, column: 7, length: 4, ...o });
 
 const commands = {
-  backlinks: ({ path }) =>
-    path === A ? [{ path: B, rel: 'b.md', line: 2, kind: 'link', context: 'See [the <i>start</i>](a.md).', text: 'the <i>start</i>' }] : [],
+  backlinks: ({ path }) => ({
+    links: path === A ? [{ path: B, rel: 'b.md', line: 2, kind: 'link', context: 'See [the <i>start</i>](a.md).', text: 'the <i>start</i>' }] : [],
+    complete: true,
+  }),
   check_folder({ onFile }, disk, send) {
     const problems = [
       problem({ dest: 'plans/gone.md' }),
@@ -69,6 +71,23 @@ test('creates nothing outside the folder', async () => {
   app.$('.b-make').click();
   await until(() => app.$('#toast').textContent.includes('not possible'));
   expect(app.called('create_file')).toEqual([]);
+});
+
+test('says so when not every file was looked at', async () => {
+  const part = (more = {}) => ({ ...commands, ...more, check_folder: (args, disk, send) => ({ ...(more.check_folder ?? commands.check_folder)(args, disk, send), stopped: 'fileLimit' }), backlinks: (a) => ({ ...commands.backlinks(a), complete: false }) });
+  const app = await bootApp({ files, open: A, commands: part() });
+  await openLinks(app);
+  const notes = (el) => [...app.$(el).querySelectorAll('.side-note')].map((e) => e.textContent);
+  await until(() => notes('#links-broken').length);
+  expect(notes('#links-back')).toEqual(['Not every file could be looked at, so links can be missing here.']);
+  expect(notes('#links-broken')).toEqual(['This folder is too large to check every link.']);
+  app.$('#links-back .s-hit').click();
+  await until(() => app.state.path === B && !app.$('#links-back .s-hit'));
+  await until(() => notes('#links-back')[0] === 'Not every file could be looked at, so links can be missing here.');
+
+  const none = await bootApp({ files, open: A, commands: part({ check_folder: () => ({}) }) });
+  none.$('#side-seg [data-side="links"]').click();
+  await until(() => none.$('#links-broken .side-note')?.textContent === 'This folder is too large to check every link.');
 });
 
 test('says so when every link works, and when the check fails', async () => {

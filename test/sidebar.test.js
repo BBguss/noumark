@@ -195,7 +195,7 @@ test('a name that is taken keeps the field, and Esc leaves it', async () => {
 
 test('asks before it changes links in other files', async () => {
   const links = [{ path: B, rel: 'sub/b.md', links: 2 }];
-  const app = await openTree({ commands: { rename_preview: () => ({ path: 'C:\\notes\\z.md', links }) } });
+  const app = await openTree({ commands: { rename_preview: () => ({ path: 'C:\\notes\\z.md', links, complete: true, unchecked: [] }) } });
   const rename = async (choice) => {
     row('#tree .t-file', 'a').focus();
     app.key('F2', {}, document.activeElement);
@@ -208,6 +208,29 @@ test('asks before it changes links in other files', async () => {
   expect(app.called('rename_file')).toHaveLength(0);
   await rename('update');
   expect(app.called('rename_file')[0].updateLinks).toBe(true);
+});
+
+test('says before a rename when some links are not known', async () => {
+  const links = [{ path: B, rel: 'sub/b.md', links: 2 }];
+  const big = [{ path: C, rel: 'sub/<b>big</b>.md' }];
+  const large = 'This folder is too large to look at every file';
+  const unread = 'could not be read, so their links are not known: 1, for example sub/<b>big</b>.md.';
+  for (const [answers, texts, buttons] of [
+    [{ links: [], complete: false, unchecked: [] }, [large], ['', 'keep']],
+    [{ links: [], complete: true, unchecked: big }, [unread], ['', 'keep']],
+    [{ links, complete: false, unchecked: big }, ['Links that use the old name: 2, in files: 1.', large, unread], ['', 'update', 'keep']],
+  ]) {
+    const app = await openTree({ commands: { rename_preview: () => ({ path: 'C:\\notes\\z.md', ...answers }) } });
+    row('#tree .t-file', 'a').focus();
+    app.key('F2', {}, document.activeElement);
+    enter(app, 'z');
+    await until(() => !app.$('#ask').hidden);
+    for (const text of texts) expect(app.$('#ask-text').textContent).toContain(text);
+    expect([...app.$('#ask').querySelectorAll('[data-choice]')].map((b) => b.dataset.choice)).toEqual(buttons);
+    app.$('#ask [data-choice="keep"]').click();
+    await until(() => app.called('rename_file').length);
+    expect(app.called('rename_file')[0].updateLinks).toBe(false);
+  }
 });
 
 test('a refresh of the list does not disturb typing a name', async () => {

@@ -15,8 +15,8 @@ import { t } from './strings.js';
 const MAX = 500;
 const box = $('#side-links');
 const shut = new Set(store.get('linksShut', []));
-let back = { path: null, list: null, error: null };
-let broken = { root: null, list: null, error: null, running: false };
+let back = { path: null, list: null, complete: true, error: null };
+let broken = { root: null, list: null, complete: true, error: null, running: false };
 let turns = 0; // the latest check wins
 
 export function show() {
@@ -35,15 +35,15 @@ async function readBacklinks() {
   if (back.path !== path) back = { path, list: null, error: null };
   paintBack();
   if (!root || !path) return;
-  const [list, error] = await links.backlinks(root, path).then((l) => [l, null], (e) => [null, errorText(e)]);
+  const found = await links.backlinks(root, path).catch((e) => ({ error: errorText(e) }));
   if (state.path !== path) return;
-  back = { path, list, error };
+  back = { path, list: found.links, complete: found.complete, error: found.error };
   paintBack();
 }
 
 function check() {
   const { root } = state;
-  if (broken.root !== root) broken = { root, list: null, error: null, running: false };
+  if (broken.root !== root) broken = { root, list: null, complete: true, error: null, running: false };
   if (!root) return paintBroken();
   broken.running = true;
   paintBroken();
@@ -56,10 +56,10 @@ function check() {
   });
   const end = (change) => {
     if (turn !== turns) return;
-    broken = { root, list, error: null, running: false, ...change };
+    broken = { root, list, complete: true, error: null, running: false, ...change };
     paintBroken();
   };
-  job.done.then(() => end(), (e) => end({ list: null, error: errorText(e) }));
+  job.done.then((sum) => end({ complete: !sum.stopped }), (e) => end({ list: null, error: errorText(e) }));
 }
 
 // ───────── drawing ─────────
@@ -108,14 +108,14 @@ function head(id, title) {
 }
 
 function backHtml() {
-  const { list, error } = back;
+  const { list, complete, error } = back;
   if (error) return note(error);
   if (!state.path) return note(t('links.noFile'));
   if (!list) return note(t('links.running'));
-  if (!list.length) return note(t('links.none'));
+  if (!list.length) return note(t(complete ? 'links.none' : 'links.backPart'));
   const files = new Map();
   for (const link of list) files.set(link.path, [...(files.get(link.path) ?? []), link]);
-  return [...files.values()]
+  const rows = [...files.values()]
     .map((from) => {
       const rows = from.map((link) => {
         const text = plainLine(link.context);
@@ -124,8 +124,8 @@ function backHtml() {
         return hitRow(link.path, link, `<span>${at < 0 ? escapeHtml(text) : marked(text, at, label.length, 'lk')}</span>`);
       });
       return hitGroup(from[0], from.length, !shut.has(from[0].path), rows.join(''));
-    })
-    .join('');
+    });
+  return rows.join('') + (complete ? '' : note(t('links.backPart')));
 }
 
 function paintBack() {
@@ -136,11 +136,11 @@ function paintBack() {
 const problemOf = (row) => broken.list[row.closest('.b-link').dataset.i];
 
 function brokenHtml() {
-  const { list, error, running } = broken;
+  const { list, complete, error, running } = broken;
   if (error) return note(error);
   if (!state.root) return note(t('links.noFile'));
   if (!list) return note(running ? t('links.running') : '');
-  if (!list.length) return note(t('links.fine'));
+  if (!list.length) return note(t(complete ? 'links.fine' : 'links.brokenPart'));
   const rows = list.slice(0, MAX).map((p, i) => {
     const name = p.dest || `[${p.text}]()`;
     const where = t('links.place', { file: nameOf(p.rel), line: p.line + 1 });
@@ -148,7 +148,7 @@ function brokenHtml() {
     const make = canCreate(p) ? `<button class="b-make" tabindex="-1" title="${t('links.createFile')}">${t('links.create')}</button>` : '';
     return `<div class="b-link" data-i="${i}">${hitRow(p.path, p, inner, `${t(`links.${p.reason}`)}: ${name}`)}${make}</div>`;
   });
-  return rows.join('') + (list.length > MAX ? note(t('links.more', { n: MAX, all: list.length })) : '');
+  return rows.join('') + (list.length > MAX ? note(t('links.more', { n: MAX, all: list.length })) : '') + (complete ? '' : note(t('links.brokenPart')));
 }
 
 function paintBroken() {

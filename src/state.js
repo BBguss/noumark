@@ -43,6 +43,7 @@ export const state = {
   // The folder in the sidebar belongs to the window.
   files: [],
   truncated: false,
+  deeper: false, // whether folders far down were left out of `files`
   root: null,
   openDirs: new Set(),
   newDirs: new Set(), // folders made here that hold no Markdown file yet

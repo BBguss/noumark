@@ -20,7 +20,7 @@ export async function loadTree(path) {
   if (root !== state.root) {
     state.root = root;
     state.files = [];
-    state.truncated = false;
+    state.truncated = state.deeper = false;
     $('#root-name').textContent = basename(root) || root;
     await scanTree();
   }
@@ -39,6 +39,7 @@ async function scanTree() {
   const same = found.files.length === state.files.length && found.files.every((f, i) => f.path === state.files[i].path);
   state.files = found.files;
   state.truncated = found.truncated;
+  state.deeper = !!found.deeper;
   markMissing();
   return !same;
 }

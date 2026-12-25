@@ -136,12 +136,17 @@ export function startRename(path, folder = false) {
 }
 
 /** Resolves to whether other files should be changed too, or to null to stop. */
-async function askAboutLinks(list) {
-  if (!list.length) return false;
+async function askAboutLinks({ links, complete, unchecked }) {
+  const text = [
+    links.length && t('rename.text', { links: links.reduce((n, f) => n + f.links, 0), files: links.length }),
+    !complete && t('rename.tooLarge'),
+    unchecked.length && t('rename.unchecked', { n: unchecked.length, file: unchecked[0].rel }),
+  ].filter(Boolean);
+  if (!text.length) return false;
   const choice = await ask({
-    title: t('rename.title'),
-    text: t('rename.text', { links: list.reduce((n, f) => n + f.links, 0), files: list.length }),
-    buttons: [['update', t('rename.update')], ['keep', t('rename.keep')]],
+    title: t(links.length ? 'rename.title' : 'rename.unsure'),
+    text: text.join(' '),
+    buttons: links.length ? [['update', t('rename.update')], ['keep', t('rename.keep')]] : [['keep', t('rename.keep')]],
     later: t('ask.cancel'),
   });
   return choice === null ? null : choice === 'update';
@@ -157,7 +162,7 @@ async function rename(path, to) {
     for (const { id } of allTabs().filter((tab) => movedPath(tab.path, path, path) && (tab.dirty || tab === activeTab()))) {
       if ((await showTab(id)) !== 'opened' || !(await settle())) return;
     }
-    const update = await askAboutLinks((await files.previewRename(root, path, to)).links);
+    const update = await askAboutLinks(await files.previewRename(root, path, to));
     if (update === null) return;
     // The document on screen may be one of those that get new links.
     await setAside();
