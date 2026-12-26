@@ -90,7 +90,7 @@ This writes `src-tauri/icons/`. Commit the desktop icons (`32x32.png`, `128x128.
    git tag v0.2.0
    git push origin v0.2.0
    ```
-4. The [release workflow](../.github/workflows/release.yml) builds on `windows-latest` and creates a **draft** GitHub release with the installer and the portable exe attached. Review the notes, then publish it.
+4. The [release workflow](../.github/workflows/release.yml) builds on `windows-latest` and creates a GitHub release with the installer and the portable exe attached. The release stays a draft until both files are there, then it is published by itself.
 
 ### Code signing (optional)
 
